@@ -55,6 +55,7 @@ class SettingsActivity : Activity() {
     private lateinit var sbMediaVol: SeekBar
     private lateinit var tvVoiceVol: TextView
     private lateinit var sbVoiceVol: SeekBar
+    private lateinit var cbPerfOverlay: CheckBox
     private lateinit var cbAecNs: CheckBox
     private lateinit var cbKeepWarm: CheckBox
     private lateinit var cbAutoFallback: CheckBox
@@ -135,6 +136,7 @@ class SettingsActivity : Activity() {
         sbMediaVol = findViewById(R.id.sbMediaVol)
         tvVoiceVol = findViewById(R.id.tvVoiceVol)
         sbVoiceVol = findViewById(R.id.sbVoiceVol)
+        cbPerfOverlay = findViewById(R.id.cbPerfOverlay)
         cbAecNs = findViewById(R.id.cbAecNs)
         cbKeepWarm = findViewById(R.id.cbKeepWarm)
         cbAutoFallback = findViewById(R.id.cbAutoFallback)
@@ -335,6 +337,7 @@ class SettingsActivity : Activity() {
         cbAecNs.isChecked = settings.aecNs
         cbKeepWarm.isChecked = settings.keepMicWarm
         cbAutoFallback.isChecked = settings.autoFallbackSource
+        cbPerfOverlay.isChecked = settings.showPerfOverlay
         cbAutoUpdate.isChecked = UpdateManager.isAutoUpdateEnabled(this)
 
         val gainProg = ((settings.micGain - 1.0f) * 10.0f).toInt().coerceIn(0, 30)
@@ -364,6 +367,7 @@ class SettingsActivity : Activity() {
         settings.aecNs = cbAecNs.isChecked
         settings.keepMicWarm = cbKeepWarm.isChecked
         settings.autoFallbackSource = cbAutoFallback.isChecked
+        settings.showPerfOverlay = cbPerfOverlay.isChecked
         UpdateManager.setAutoUpdateEnabled(this, cbAutoUpdate.isChecked)
         settings.micGain = 1.0f + sbGain.progress / 10.0f
         settings.stopDebounceMs = sbDebounce.progress * 100

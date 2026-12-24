@@ -68,6 +68,17 @@ class H264Decoder(
     private var cachedCsd: ByteArray? = null
     @Volatile
     private var cachedIdr: ByteArray? = null
+    @Volatile
+    private var statsFps = 0.0
+    @Volatile
+    private var statsDroppedTotal = 0
+    @Volatile
+    private var statsW = 0
+    @Volatile
+    private var statsH = 0
+
+    fun statsSummary(): String =
+        String.format(java.util.Locale.US, "%dx%d • %.1f fps • drop %d", statsW, statsH, statsFps, statsDroppedTotal)
 
     private var decoderThread: Thread? = null
 
@@ -184,6 +195,8 @@ class H264Decoder(
                         activeSurface = targetSurface
                         configuredW = w
                         configuredH = h
+                        statsW = w
+                        statsH = h
                         if (codec == null) {
                             onRequestKeyframe()
                             Thread.sleep(200L)
@@ -227,6 +240,10 @@ class H264Decoder(
                     if (now - lastStatsMs >= 5000L) {
                         val fps = renderedCount * 1000.0 / (now - lastStatsMs)
                         val totalDrop = droppedFrames.get()
+                        statsFps = fps
+                        statsDroppedTotal = totalDrop
+                        statsW = configuredW
+                        statsH = configuredH
                         FileLogger.i(
                             TAG,
                             "Video: ${String.format(java.util.Locale.US, "%.1f", fps)} fps, dropped+${totalDrop - lastDropped} (total=$totalDrop), ${configuredW}x${configuredH}"

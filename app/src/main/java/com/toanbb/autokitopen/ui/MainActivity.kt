@@ -11,7 +11,9 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -46,7 +48,25 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     private lateinit var btInfoText: TextView
     private lateinit var pairedSection: View
     private lateinit var pairedListContainer: LinearLayout
+    private lateinit var perfOverlay: TextView
     private lateinit var btnSettings: TextView
+
+    private val perfHandler = Handler(Looper.getMainLooper())
+    private var perfEnabled = false
+    private val perfRunnable = object : Runnable {
+        override fun run() {
+            val svc = service
+            if (perfEnabled && svc != null && svc.currentState() == AutoKitService.State.STREAMING) {
+                perfOverlay.text = svc.perfSummary()
+                perfOverlay.visibility = View.VISIBLE
+            } else {
+                perfOverlay.visibility = View.GONE
+            }
+            if (perfEnabled) {
+                perfHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
 
     private var service: AutoKitService? = null
     private var bound = false
@@ -97,6 +117,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         btInfoText = findViewById(R.id.btInfoText)
         pairedSection = findViewById(R.id.pairedSection)
         pairedListContainer = findViewById(R.id.pairedListContainer)
+        perfOverlay = findViewById(R.id.perfOverlay)
         btnSettings = findViewById(R.id.btnSettings)
 
         surfaceView.holder.addCallback(this)
@@ -122,10 +143,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         super.onResume()
         applyImmersiveMode()
         applyVideoFit()
+        perfEnabled = AudioSettings(this).showPerfOverlay
+        perfHandler.removeCallbacks(perfRunnable)
+        perfHandler.post(perfRunnable)
         FileLogger.tryUpgradeToPublic(applicationContext)
         service?.triggerScan()
         service?.reclaimAudioFocus()
         maybeShowUpdateDialog(service?.currentState() ?: AutoKitService.State.SEARCHING)
+    }
+
+    override fun onPause() {
+        perfHandler.removeCallbacks(perfRunnable)
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

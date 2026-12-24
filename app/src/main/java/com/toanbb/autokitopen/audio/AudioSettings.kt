@@ -136,6 +136,10 @@ class AudioSettings(context: Context) {
         get() = prefs.getInt("voiceVolume", 100).coerceIn(0, 100)
         set(v) = prefs.edit().putInt("voiceVolume", v.coerceIn(0, 100)).apply()
 
+    var showPerfOverlay: Boolean
+        get() = prefs.getBoolean("showPerfOverlay", false)
+        set(v) = prefs.edit().putBoolean("showPerfOverlay", v).apply()
+
     var dpi: Int
         get() = prefs.getInt("dpi", 160)
         set(v) = prefs.edit().putInt("dpi", v).apply()
@@ -180,5 +184,5 @@ class AudioSettings(context: Context) {
             "frameMs=$micFrameMs, debounceMs=$stopDebounceMs, " +
             "micType=${if (micType == MIC_BOX) "box" else "car"}, " +
             "wifi=${if (wifiBand == WIFI_24G) "2.4G" else "5G"}, " +
-            "res=$resolution, dpi=$dpi, fit=$videoFit, night=$nightMode, fps=$fps, delay=$mediaDelayMs, vol=$mediaVolume/$voiceVolume"
+            "res=$resolution, dpi=$dpi, fit=$videoFit, night=$nightMode, fps=$fps, delay=$mediaDelayMs, vol=$mediaVolume/$voiceVolume, perf=$showPerfOverlay"
 }

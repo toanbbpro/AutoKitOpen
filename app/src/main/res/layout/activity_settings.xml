@@ -276,6 +276,14 @@
             android:id="@+id/sbVoiceVol"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp" />
+
+        <CheckBox
+            android:id="@+id/cbPerfOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/cb_perf_overlay"
+            android:textColor="#FFFFFF"
             android:layout_marginBottom="12dp" />
 
         <TextView

@@ -293,6 +293,8 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     fun getMicLevelDb(): Float = micCapture.getCurrentDb()
 
+    fun perfSummary(): String = h264Decoder.statsSummary()
+
     fun applyAudioSettings() {
         FileLogger.i(TAG, "Applying new settings: ${settings.summary()}")
         micGate.setStopDebounceMs(settings.stopDebounceMs.toLong())
