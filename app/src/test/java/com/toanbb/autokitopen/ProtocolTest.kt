@@ -118,4 +118,24 @@ class ProtocolTest {
         assertEquals("next", Protocol.commandName(Protocol.CMD_NEXT))
         assertEquals("prev", Protocol.commandName(Protocol.CMD_PREV))
     }
+
+    @Test
+    fun parsePairedListAndConnectPacket() {
+        val raw = "AA:BB:CC:DD:EE:FFiPhone 15 Pro\n11:22:33:44:55:66 Galaxy S24\n\u0000".toByteArray(Charsets.UTF_8)
+        val list = Protocol.parsePairedList(raw)
+        assertEquals(2, list.size)
+        assertEquals("AA:BB:CC:DD:EE:FF", list[0].mac)
+        assertEquals("iPhone 15 Pro", list[0].name)
+        assertEquals("11:22:33:44:55:66", list[1].mac)
+        assertEquals("Galaxy S24", list[1].name)
+
+        val conn = Protocol.buildConnectBtAddress("AA:BB:CC:DD:EE:FF")
+        val hdr = Protocol.parseHeader(conn)!!
+        assertEquals(Protocol.MSG_AUTO_CONNECT_BY_BT_ADDR, hdr.type)
+        assertEquals(17, hdr.length)
+        assertEquals("AA:BB:CC:DD:EE:FF", String(conn.copyOfRange(16, 33), Charsets.US_ASCII))
+
+        val forget = Protocol.buildForgetBtAddress("11:22:33:44:55:66")
+        assertEquals(Protocol.MSG_FORGET_BT_ADDR, Protocol.parseHeader(forget)!!.type)
+    }
 }

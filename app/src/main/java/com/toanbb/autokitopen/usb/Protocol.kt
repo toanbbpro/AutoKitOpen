@@ -26,12 +26,14 @@ object Protocol {
     const val MSG_BT_DEVICE_NAME = 0x0D
     const val MSG_WIFI_DEVICE_NAME = 0x0E
     const val MSG_DISCONNECT_PHONE = 0x0F
+    const val MSG_AUTO_CONNECT_BY_BT_ADDR = 0x11
     const val MSG_BT_PAIRED_LIST = 0x12
     const val MSG_MANUFACTURER_INFO = 0x14
     const val MSG_CLOSE_DONGLE = 0x15
     const val MSG_MULTI_TOUCH = 0x17
     const val MSG_HICAR_LINK = 0x18
     const val MSG_BOX_SETTINGS = 0x19
+    const val MSG_FORGET_BT_ADDR = 0x22
     const val MSG_MEDIA_DATA = 0x2A
     const val MSG_SEND_FILE = 0x99
     const val MSG_HEARTBEAT = 0xAA
@@ -119,6 +121,8 @@ object Protocol {
     )
 
     data class PluggedInfo(val phoneType: Int, val wifi: Int?)
+
+    data class PairedDevice(val mac: String, val name: String)
 
     sealed class AudioPacket {
         abstract val decodeType: Int
@@ -255,12 +259,14 @@ object Protocol {
         MSG_BT_DEVICE_NAME -> "BluetoothDeviceName"
         MSG_WIFI_DEVICE_NAME -> "WifiDeviceName"
         MSG_DISCONNECT_PHONE -> "DisconnectPhone"
+        MSG_AUTO_CONNECT_BY_BT_ADDR -> "AutoConnectByBtAddr"
         MSG_BT_PAIRED_LIST -> "BluetoothPairedList"
         MSG_MANUFACTURER_INFO -> "ManufacturerInfo"
         MSG_CLOSE_DONGLE -> "CloseDongle"
         MSG_MULTI_TOUCH -> "MultiTouch"
         MSG_HICAR_LINK -> "HiCarLink"
         MSG_BOX_SETTINGS -> "BoxSettings"
+        MSG_FORGET_BT_ADDR -> "ForgetBtAddr"
         MSG_MEDIA_DATA -> "MediaData"
         MSG_SEND_FILE -> "SendFile"
         MSG_HEARTBEAT -> "HeartBeat"
@@ -365,6 +371,31 @@ object Protocol {
     }
 
     fun buildHeartBeat(): ByteArray = encode(MSG_HEARTBEAT)
+
+    fun buildConnectBtAddress(mac: String): ByteArray =
+        encode(MSG_AUTO_CONNECT_BY_BT_ADDR, mac.trim().toByteArray(StandardCharsets.US_ASCII))
+
+    fun buildForgetBtAddress(mac: String): ByteArray =
+        encode(MSG_FORGET_BT_ADDR, mac.trim().toByteArray(StandardCharsets.US_ASCII))
+
+    private val MAC_LINE_REGEX = Regex("^([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\\s*(.*)$")
+
+    fun parsePairedList(payload: ByteArray): List<PairedDevice> {
+        if (payload.size < 17) return emptyList()
+        val raw = String(payload, StandardCharsets.UTF_8).replace("\u0000", "")
+        val result = ArrayList<PairedDevice>()
+        val seen = HashSet<String>()
+        for (rawLine in raw.split('\n', '\r')) {
+            val line = rawLine.trim()
+            if (line.length < 17) continue
+            val m = MAC_LINE_REGEX.matchEntire(line) ?: continue
+            val mac = m.groupValues[1].uppercase()
+            if (!seen.add(mac)) continue
+            val name = m.groupValues[2].trim().ifEmpty { mac }
+            result.add(PairedDevice(mac, name))
+        }
+        return result
+    }
 
     fun buildMicAudio(pcmBytes: ByteArray, offset: Int = 0, length: Int = pcmBytes.size): ByteArray {
         val payload = ByteBuffer.allocate(12 + length).order(ByteOrder.LITTLE_ENDIAN)

@@ -57,6 +57,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     interface UiCallback {
         fun onStateChanged(state: State, detail: String)
+        fun onPairedDevicesChanged(devices: List<Protocol.PairedDevice>, btName: String?)
     }
 
     inner class LocalBinder : Binder() {
@@ -85,6 +86,10 @@ class AutoKitService : Service(), UsbDongle.Listener {
     private var viewWidth = 800
     private var viewHeight = 480
     private var phonePlugged = false
+    @Volatile
+    private var pairedDevices: List<Protocol.PairedDevice> = emptyList()
+    @Volatile
+    private var dongleBtName: String? = null
 
     private val videoCount = AtomicInteger(0)
     private val audioPcmCount = AtomicInteger(0)
@@ -183,6 +188,30 @@ class AutoKitService : Service(), UsbDongle.Listener {
     fun setUiCallback(callback: UiCallback?) {
         uiCallback = callback
         callback?.onStateChanged(currentState, currentDetail)
+        callback?.onPairedDevicesChanged(pairedDevices, dongleBtName)
+    }
+
+    fun connectToDevice(mac: String, name: String) {
+        if (!usbDongle.isConnected()) return
+        FileLogger.i(TAG, "Manual connect requested: $name ($mac)")
+        usbDongle.send(Protocol.buildConnectBtAddress(mac))
+        updateState(State.DONGLE_CONNECTED, "Đang kết nối tới $name...")
+    }
+
+    fun forgetDevice(mac: String) {
+        if (!usbDongle.isConnected()) return
+        FileLogger.i(TAG, "Forget paired device: $mac")
+        usbDongle.send(Protocol.buildForgetBtAddress(mac))
+        pairedDevices = pairedDevices.filterNot { it.mac.equals(mac, ignoreCase = true) }
+        notifyPairedDevices()
+    }
+
+    private fun notifyPairedDevices() {
+        val list = pairedDevices
+        val bt = dongleBtName
+        mainHandler.post {
+            uiCallback?.onPairedDevicesChanged(list, bt)
+        }
     }
 
     fun currentState(): State = currentState
@@ -405,6 +434,9 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     override fun onSessionStopped(reason: String) {
         phonePlugged = false
+        pairedDevices = emptyList()
+        dongleBtName = null
+        notifyPairedDevices()
         releaseMediaSession()
         micGate.reset()
         micCapture.stopSession()
@@ -474,12 +506,25 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 val phase = Protocol.parseCommand(payload)
                 FileLogger.i(TAG, "MSG_PHASE: $phase")
             }
+            Protocol.MSG_BT_DEVICE_NAME -> {
+                val text = String(payload, StandardCharsets.UTF_8).trim('\u0000', ' ', '\n', '\r')
+                FileLogger.i(TAG, "BluetoothDeviceName: $text")
+                if (text.isNotEmpty()) {
+                    dongleBtName = text
+                    notifyPairedDevices()
+                }
+            }
+            Protocol.MSG_BT_PAIRED_LIST -> {
+                val text = String(payload, StandardCharsets.UTF_8).trim('\u0000', ' ', '\n', '\r')
+                val parsed = Protocol.parsePairedList(payload)
+                FileLogger.i(TAG, "BluetoothPairedList (${parsed.size} devices): $text")
+                pairedDevices = parsed
+                notifyPairedDevices()
+            }
             Protocol.MSG_SOFTWARE_VERSION,
             Protocol.MSG_BT_ADDRESS,
             Protocol.MSG_BT_PIN,
-            Protocol.MSG_BT_DEVICE_NAME,
             Protocol.MSG_WIFI_DEVICE_NAME,
-            Protocol.MSG_BT_PAIRED_LIST,
             Protocol.MSG_BOX_SETTINGS -> {
                 val text = String(payload, StandardCharsets.UTF_8).trim('\u0000', ' ', '\n', '\r')
                 FileLogger.i(TAG, "${Protocol.messageTypeName(header.type)}: $text")

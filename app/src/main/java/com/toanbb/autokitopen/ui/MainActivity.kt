@@ -12,12 +12,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.toanbb.autokitopen.R
@@ -34,6 +36,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     private lateinit var surfaceView: SurfaceView
     private lateinit var statusContainer: View
     private lateinit var statusText: TextView
+    private lateinit var btInfoText: TextView
+    private lateinit var pairedSection: View
+    private lateinit var pairedListContainer: LinearLayout
     private lateinit var btnSettings: TextView
 
     private var service: AutoKitService? = null
@@ -73,6 +78,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         surfaceView = findViewById(R.id.videoSurface)
         statusContainer = findViewById(R.id.statusContainer)
         statusText = findViewById(R.id.statusText)
+        btInfoText = findViewById(R.id.btInfoText)
+        pairedSection = findViewById(R.id.pairedSection)
+        pairedListContainer = findViewById(R.id.pairedListContainer)
         btnSettings = findViewById(R.id.btnSettings)
 
         surfaceView.holder.addCallback(this)
@@ -219,6 +227,83 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
             }
             if (state == AutoKitService.State.SEARCHING || state == AutoKitService.State.DONGLE_CONNECTED) {
                 maybeShowUpdateDialog(state)
+            }
+        }
+    }
+
+    override fun onPairedDevicesChanged(devices: List<Protocol.PairedDevice>, btName: String?) {
+        runOnUiThread {
+            if (!btName.isNullOrBlank()) {
+                btInfoText.text = "Bluetooth dongle: $btName"
+                btInfoText.visibility = View.VISIBLE
+            } else {
+                btInfoText.visibility = View.GONE
+            }
+
+            pairedListContainer.removeAllViews()
+            if (devices.isEmpty()) {
+                pairedSection.visibility = View.GONE
+                return@runOnUiThread
+            }
+            pairedSection.visibility = View.VISIBLE
+            val density = resources.displayMetrics.density
+            val padH = (14 * density).toInt()
+            val padV = (10 * density).toInt()
+            val gap = (8 * density).toInt()
+
+            for (dev in devices) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundResource(R.drawable.bg_device_item)
+                    setPadding(padH, padV, padH, padV)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = gap }
+                }
+
+                val infoCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        service?.connectToDevice(dev.mac, dev.name)
+                    }
+                }
+                val tvName = TextView(this).apply {
+                    text = dev.name
+                    setTextColor(0xFFFFFFFF.toInt())
+                    textSize = 16f
+                }
+                val tvMac = TextView(this).apply {
+                    text = dev.mac
+                    setTextColor(0xFF9AA4AE.toInt())
+                    textSize = 12f
+                }
+                infoCol.addView(tvName)
+                infoCol.addView(tvMac)
+
+                val btnForget = TextView(this).apply {
+                    text = "✕"
+                    setTextColor(0xFFFF8A80.toInt())
+                    textSize = 16f
+                    gravity = Gravity.CENTER
+                    setPadding(padH, padV / 2, padH / 2, padV / 2)
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Quên thiết bị")
+                            .setMessage("Xóa \"${dev.name}\" khỏi danh sách đã ghép đôi trên dongle?")
+                            .setPositiveButton("Xóa") { _, _ ->
+                                service?.forgetDevice(dev.mac)
+                            }
+                            .setNegativeButton("Hủy", null)
+                            .show()
+                    }
+                }
+
+                row.addView(infoCol)
+                row.addView(btnForget)
+                pairedListContainer.addView(row)
             }
         }
     }

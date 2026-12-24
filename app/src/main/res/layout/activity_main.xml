@@ -11,18 +11,17 @@
 
     <LinearLayout
         android:id="@+id/statusContainer"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:gravity="center"
         android:orientation="vertical"
         android:padding="20dp">
 
         <ImageView
             android:id="@+id/logoImage"
-            android:layout_width="96dp"
-            android:layout_height="96dp"
-            android:layout_marginBottom="14dp"
+            android:layout_width="84dp"
+            android:layout_height="84dp"
+            android:layout_marginBottom="10dp"
             android:contentDescription="@string/app_name"
             android:src="@drawable/app_logo" />
 
@@ -34,6 +33,45 @@
             android:text="Đang tìm USB dongle Carlinkit..."
             android:textColor="#FFFFFF"
             android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/btInfoText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:textColor="#9AA4AE"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/pairedSection"
+            android:layout_width="380dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:gravity="center"
+                android:text="Thiết bị đã từng kết nối (chạm để kết nối):"
+                android:textColor="#A0D8FF"
+                android:textSize="14sp" />
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="180dp">
+
+                <LinearLayout
+                    android:id="@+id/pairedListContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+        </LinearLayout>
 
     </LinearLayout>
 
