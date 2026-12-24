@@ -18,7 +18,7 @@
 - `MicGate` có debounce tránh ngắt mic giữa câu; `MicCapture` hỗ trợ `keepMicWarm`, tự chuyển `16k -> 48k -> 44.1k` + resample, phát hiện `MIC SILENT` và tự fallback `AudioSource`.
 - `AudioPlayer` giữ `AudioTrack` sống suốt session, mặc định phát thoại qua `STREAM_MUSIC` và giữ `AudioManager.MODE_NORMAL`.
 - Quản lý thiết bị đã từng kết nối: hiển thị danh sách máy đã ghép đôi trên dongle (`0x12`), chạm để kết nối ngay (`0x11`) hoặc xóa khỏi dongle (`0x22`).
-- Bảng **Âm thanh & Chẩn đoán Mic** (`⚙` góc trên bên trái): VU Meter 10 Hz, test mic loopback 3 giây và chỉnh trực tiếp các thông số.
+- Bảng **Âm thanh & Chẩn đoán Mic** (`⚙` góc dưới bên phải): VU Meter 10 Hz, test mic loopback 3 giây và chỉnh trực tiếp các thông số.
 - Tự động cập nhật từ [GitHub Releases](https://github.com/toanbbpro/AutoKitOpen/releases/latest) khi có Wi-Fi (kiểm tra mỗi 6 giờ, khi mở app hoặc khi Wi-Fi vừa kết nối; chỉ nhắc cài khi không đang chạy Android Auto/CarPlay).
 
 ## Cài đặt & Sử dụng

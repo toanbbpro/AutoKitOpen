@@ -79,7 +79,7 @@
         android:id="@+id/btnSettings"
         android:layout_width="44dp"
         android:layout_height="44dp"
-        android:layout_gravity="top|start"
+        android:layout_gravity="bottom|end"
         android:layout_margin="12dp"
         android:background="@drawable/bg_gear_btn"
         android:gravity="center"

@@ -24,6 +24,8 @@ class AudioSettings(context: Context) {
         const val RES_800X480 = 1
         const val RES_1024X600 = 2
         const val RES_1280X720 = 3
+        const val RES_1600X900 = 4
+        const val RES_1920X1080 = 5
 
         val MIC_SOURCES = intArrayOf(
             MediaRecorder.AudioSource.MIC,                 // 1 (default)
@@ -112,6 +114,8 @@ class AudioSettings(context: Context) {
         RES_800X480 -> 800 to 480
         RES_1024X600 -> 1024 to 600
         RES_1280X720 -> 1280 to 720
+        RES_1600X900 -> 1600 to 900
+        RES_1920X1080 -> 1920 to 1080
         else -> {
             val w = if (viewWidth > 0) viewWidth else 800
             val h = if (viewHeight > 0) viewHeight else 480

@@ -253,7 +253,7 @@ class SettingsActivity : Activity() {
         bind(spMicType, arrayOf(getString(R.string.mic_type_car), getString(R.string.mic_type_box)))
         bind(spWifiBand, arrayOf(getString(R.string.wifi_5g), getString(R.string.wifi_24g)))
         bind(spFrameMs, arrayOf(getString(R.string.frame_20ms), getString(R.string.frame_40ms)))
-        bind(spResolution, arrayOf(getString(R.string.res_auto), "800x480", "1024x600", "1280x720"))
+        bind(spResolution, arrayOf(getString(R.string.res_auto), "800x480", "1024x600", "1280x720", "1600x900", "1920x1080"))
     }
 
     private fun loadValues() {
@@ -264,7 +264,7 @@ class SettingsActivity : Activity() {
         spMicType.setSelection(settings.micType)
         spWifiBand.setSelection(settings.wifiBand)
         spFrameMs.setSelection(if (settings.micFrameMs == 40) 1 else 0)
-        spResolution.setSelection(settings.resolution.coerceIn(0, 3))
+        spResolution.setSelection(settings.resolution.coerceIn(0, 5))
         cbAecNs.isChecked = settings.aecNs
         cbKeepWarm.isChecked = settings.keepMicWarm
         cbAutoFallback.isChecked = settings.autoFallbackSource
