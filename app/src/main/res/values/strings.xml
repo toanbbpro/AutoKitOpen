@@ -56,6 +56,10 @@
     <string name="label_video_fit">Video fit mode</string>
     <string name="video_fit_stretch">Stretch to fill</string>
     <string name="video_fit_aspect">Keep aspect ratio (letterbox)</string>
+    <string name="label_night_mode">Night mode</string>
+    <string name="night_off">Off</string>
+    <string name="night_on">On</string>
+    <string name="night_system">Follow system</string>
     <string name="label_log_file">Log file: %1$s</string>
     <string name="log_not_initialized">(not initialized)</string>
 

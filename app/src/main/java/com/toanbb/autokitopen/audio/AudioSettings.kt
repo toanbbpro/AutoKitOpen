@@ -1,8 +1,15 @@
 package com.toanbb.autokitopen.audio
 
 import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.MediaRecorder
+
+internal fun resolveNightMode(mode: Int, systemNight: Boolean): Boolean = when (mode) {
+    AudioSettings.NIGHT_ON -> true
+    AudioSettings.NIGHT_SYSTEM -> systemNight
+    else -> false
+}
 
 class AudioSettings(context: Context) {
     companion object {
@@ -32,6 +39,10 @@ class AudioSettings(context: Context) {
         const val VIDEO_FIT_STRETCH = 0
         const val VIDEO_FIT_ASPECT = 1
 
+        const val NIGHT_OFF = 0
+        const val NIGHT_ON = 1
+        const val NIGHT_SYSTEM = 2
+
         val MIC_SOURCES = intArrayOf(
             MediaRecorder.AudioSource.MIC,                 // 1 (default)
             MediaRecorder.AudioSource.VOICE_COMMUNICATION, // 7
@@ -58,7 +69,8 @@ class AudioSettings(context: Context) {
         }
     }
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     var micSource: Int
         get() = prefs.getInt("micSource", MediaRecorder.AudioSource.MIC)
@@ -120,6 +132,16 @@ class AudioSettings(context: Context) {
         get() = prefs.getInt("videoFit", VIDEO_FIT_STRETCH)
         set(v) = prefs.edit().putInt("videoFit", v).apply()
 
+    var nightMode: Int
+        get() = prefs.getInt("nightMode", NIGHT_OFF)
+        set(v) = prefs.edit().putInt("nightMode", v).apply()
+
+    fun isNightActive(): Boolean {
+        val sysNight = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        return resolveNightMode(nightMode, sysNight)
+    }
+
     fun resolveAndroidCallStream(): Int =
         if (callStream == STREAM_VOICE_CALL) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
 
@@ -146,5 +168,5 @@ class AudioSettings(context: Context) {
             "frameMs=$micFrameMs, debounceMs=$stopDebounceMs, " +
             "micType=${if (micType == MIC_BOX) "box" else "car"}, " +
             "wifi=${if (wifiBand == WIFI_24G) "2.4G" else "5G"}, " +
-            "res=$resolution, dpi=$dpi, fit=$videoFit, fps=$fps"
+            "res=$resolution, dpi=$dpi, fit=$videoFit, night=$nightMode, fps=$fps"
 }

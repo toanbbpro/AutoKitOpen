@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -296,6 +297,20 @@ class AutoKitService : Service(), UsbDongle.Listener {
         if (usbDongle.isConnected()) {
             val useCarMic = settings.micType == AudioSettings.MIC_CAR
             usbDongle.send(Protocol.buildCommand(if (useCarMic) Protocol.CMD_MIC else Protocol.CMD_BOX_MIC))
+        }
+        sendNightMode()
+    }
+
+    private fun sendNightMode() {
+        if (!usbDongle.isConnected()) return
+        val cmd = if (settings.isNightActive()) Protocol.CMD_ENABLE_NIGHT_MODE else Protocol.CMD_DISABLE_NIGHT_MODE
+        usbDongle.send(Protocol.buildCommand(cmd))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (settings.nightMode == AudioSettings.NIGHT_SYSTEM) {
+            sendNightMode()
         }
     }
 

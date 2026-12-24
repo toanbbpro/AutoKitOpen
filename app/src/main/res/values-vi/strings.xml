@@ -56,6 +56,10 @@
     <string name="label_video_fit">Chế độ khung hình video</string>
     <string name="video_fit_stretch">Kéo giãn toàn màn hình</string>
     <string name="video_fit_aspect">Giữ đúng tỷ lệ (viền đen)</string>
+    <string name="label_night_mode">Chế độ ban đêm (Night mode)</string>
+    <string name="night_off">Tắt</string>
+    <string name="night_on">Bật</string>
+    <string name="night_system">Theo hệ thống</string>
     <string name="label_log_file">File log: %1$s</string>
     <string name="log_not_initialized">(chưa khởi tạo)</string>
 
