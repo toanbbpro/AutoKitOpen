@@ -238,9 +238,11 @@ class UsbDongle(
         val use5g = (settings?.wifiBand ?: AudioSettings.WIFI_5G) == AudioSettings.WIFI_5G
         val useCarMic = (settings?.micType ?: AudioSettings.MIC_CAR) == AudioSettings.MIC_CAR
 
-        FileLogger.i(TAG, "Sending init sequence: ${w}x${h}@${fps} wifi=${if (use5g) "5G" else "2.4G"} mic=${if (useCarMic) "car" else "box"}")
+        val dpi = settings?.dpi ?: 160
 
-        send(Protocol.buildSendNumber(160, Protocol.FILE_DPI))
+        FileLogger.i(TAG, "Sending init sequence: ${w}x${h}@${fps} dpi=$dpi wifi=${if (use5g) "5G" else "2.4G"} mic=${if (useCarMic) "car" else "box"}")
+
+        send(Protocol.buildSendNumber(dpi, Protocol.FILE_DPI))
         send(Protocol.buildOpen(width = w, height = h, fps = fps, format = 5, packetMax = 49152, iBoxVersion = 2, phoneWorkMode = 2))
         send(Protocol.buildSendBoolean(false, Protocol.FILE_NIGHT_MODE))
         send(Protocol.buildSendNumber(0, Protocol.FILE_HAND_DRIVE_MODE))

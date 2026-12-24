@@ -51,6 +51,8 @@
     <string name="label_frame_ms">Độ dài gói mic</string>
     <string name="label_wifi_band">Băng tần Wi-Fi dongle (áp dụng lần kết nối sau)</string>
     <string name="label_resolution">Độ phân giải video (áp dụng lần kết nối sau)</string>
+    <string name="label_dpi">Mật độ hiển thị DPI (thấp hơn = hiện nhiều nội dung hơn, áp dụng lần kết nối sau)</string>
+    <string name="dpi_default">%1$d (mặc định)</string>
     <string name="label_log_file">File log: %1$s</string>
     <string name="log_not_initialized">(chưa khởi tạo)</string>
 

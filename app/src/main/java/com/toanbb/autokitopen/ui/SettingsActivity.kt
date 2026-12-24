@@ -45,6 +45,7 @@ class SettingsActivity : Activity() {
     private lateinit var spWifiBand: Spinner
     private lateinit var spFrameMs: Spinner
     private lateinit var spResolution: Spinner
+    private lateinit var spDpi: Spinner
     private lateinit var cbAecNs: CheckBox
     private lateinit var cbKeepWarm: CheckBox
     private lateinit var cbAutoFallback: CheckBox
@@ -115,6 +116,7 @@ class SettingsActivity : Activity() {
         spWifiBand = findViewById(R.id.spWifiBand)
         spFrameMs = findViewById(R.id.spFrameMs)
         spResolution = findViewById(R.id.spResolution)
+        spDpi = findViewById(R.id.spDpi)
         cbAecNs = findViewById(R.id.cbAecNs)
         cbKeepWarm = findViewById(R.id.cbKeepWarm)
         cbAutoFallback = findViewById(R.id.cbAutoFallback)
@@ -254,6 +256,12 @@ class SettingsActivity : Activity() {
         bind(spWifiBand, arrayOf(getString(R.string.wifi_5g), getString(R.string.wifi_24g)))
         bind(spFrameMs, arrayOf(getString(R.string.frame_20ms), getString(R.string.frame_40ms)))
         bind(spResolution, arrayOf(getString(R.string.res_auto), "800x480", "1024x600", "1280x720", "1600x900", "1920x1080"))
+        bind(
+            spDpi,
+            AudioSettings.DPI_OPTIONS.map { d ->
+                if (d == 160) getString(R.string.dpi_default, d) else d.toString()
+            }.toTypedArray()
+        )
     }
 
     private fun loadValues() {
@@ -265,6 +273,7 @@ class SettingsActivity : Activity() {
         spWifiBand.setSelection(settings.wifiBand)
         spFrameMs.setSelection(if (settings.micFrameMs == 40) 1 else 0)
         spResolution.setSelection(settings.resolution.coerceIn(0, 5))
+        spDpi.setSelection(AudioSettings.DPI_OPTIONS.indexOf(settings.dpi).coerceAtLeast(1))
         cbAecNs.isChecked = settings.aecNs
         cbKeepWarm.isChecked = settings.keepMicWarm
         cbAutoFallback.isChecked = settings.autoFallbackSource
@@ -287,6 +296,7 @@ class SettingsActivity : Activity() {
         settings.wifiBand = spWifiBand.selectedItemPosition
         settings.micFrameMs = if (spFrameMs.selectedItemPosition == 1) 40 else 20
         settings.resolution = spResolution.selectedItemPosition
+        settings.dpi = AudioSettings.DPI_OPTIONS[spDpi.selectedItemPosition]
         settings.aecNs = cbAecNs.isChecked
         settings.keepMicWarm = cbKeepWarm.isChecked
         settings.autoFallbackSource = cbAutoFallback.isChecked
