@@ -127,7 +127,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
             if (grantResults.getOrNull(writeIdx) == PackageManager.PERMISSION_GRANTED) {
                 FileLogger.tryUpgradeToPublic(applicationContext)
             } else {
-                Toast.makeText(this, "Cần quyền Bộ nhớ để ghi log ra Download", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, getString(R.string.toast_need_storage_permission), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -234,7 +234,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     override fun onPairedDevicesChanged(devices: List<Protocol.PairedDevice>, btName: String?) {
         runOnUiThread {
             if (!btName.isNullOrBlank()) {
-                btInfoText.text = "Bluetooth dongle: $btName"
+                btInfoText.text = getString(R.string.bt_dongle_label, btName)
                 btInfoText.visibility = View.VISIBLE
             } else {
                 btInfoText.visibility = View.GONE
@@ -291,12 +291,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
                     setPadding(padH, padV / 2, padH / 2, padV / 2)
                     setOnClickListener {
                         AlertDialog.Builder(this@MainActivity)
-                            .setTitle("Quên thiết bị")
-                            .setMessage("Xóa \"${dev.name}\" khỏi danh sách đã ghép đôi trên dongle?")
-                            .setPositiveButton("Xóa") { _, _ ->
+                            .setTitle(R.string.forget_device_title)
+                            .setMessage(getString(R.string.forget_device_message, dev.name))
+                            .setPositiveButton(R.string.btn_delete) { _, _ ->
                                 service?.forgetDevice(dev.mac)
                             }
-                            .setNegativeButton("Hủy", null)
+                            .setNegativeButton(R.string.btn_cancel, null)
                             .show()
                     }
                 }
@@ -316,16 +316,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         if (isFinishing || isDestroyed) return
         shownForVersion = ver
         updateDialog = AlertDialog.Builder(this)
-            .setTitle("Cập nhật AutoKit Open")
-            .setMessage("Có bản mới $ver – Cài đặt ngay?")
-            .setPositiveButton("Cài đặt") { _, _ ->
+            .setTitle(R.string.update_dialog_title)
+            .setMessage(getString(R.string.update_dialog_msg, ver))
+            .setPositiveButton(R.string.btn_install) { _, _ ->
                 try {
                     startActivity(UpdateManager.installIntent(this, file))
                 } catch (t: Throwable) {
-                    Toast.makeText(this, "Không mở được trình cài đặt: ${t.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
                 }
             }
-            .setNegativeButton("Để sau", null)
+            .setNegativeButton(R.string.btn_later, null)
             .show()
     }
 

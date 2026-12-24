@@ -1,49 +1,51 @@
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/app_logo.png" alt="AutoKit Open" width="96" />
+</p>
+
 # AutoKit Open
 
-Ứng dụng mã nguồn mở thay thế AutoKit gốc cho **USB dongle Carlinkit (CPC200-CCPA / AutoKit)** trên màn hình ô tô Android 6.0 (API 21+), tập trung khắc phục lỗi micro và nghe gọi chập chờn khi dùng **Android Auto** và **Apple CarPlay**.
+**English** | [Tiếng Việt](README.vi.md)
+
+An open-source replacement for the closed/Jiagu-packed Carlinkit AutoKit app for **Carlinkit USB dongles (CPC200-CCPA / AutoKit)** on **Android 6.0+ (API 21+)** car head units — built to fix unstable calls and intermittent microphone issues on **Android Auto** and **Apple CarPlay**.
 
 - **Package**: `com.toanbb.autokitopen`
-- **Kiến trúc**: Kotlin/JVM thuần (không thư viện native `.so`, không AndroidX) — chạy universal trên `armeabi-v7a`, `arm64-v8a` và `x86`.
-- **Giao thức**: Tham chiếu giao thức Carlinkit CPC200-CCPA từ [node-carplay](https://github.com/rhysmorgan134/node-carplay).
+- **Architecture**: Pure Kotlin/JVM (no native `.so` libraries, no AndroidX) — universal APK for `armeabi-v7a`, `arm64-v8a`, and `x86`.
+- **Protocol**: Clean-room implementation of the Carlinkit CPC200-CCPA USB protocol, referencing [node-carplay](https://github.com/rhysmorgan134/node-carplay).
+- **Localization**: English (default) & Vietnamese (`values-vi`).
 
-## Tính năng chính
-- Tự động nhận diện USB dongle Carlinkit (`VID 0x1314`, `PID 0x1520` / `0x1521`) và chia gói `bulkTransfer` 16 KB tương thích Android 6.0.
-- Tách riêng luồng đọc (`THREAD_PRIORITY_URGENT_AUDIO`) / ghi USB và ép âm thanh đi qua USB (`CMD_AUDIO_TRANSFER_OFF`).
-- `MicGate` có debounce tránh ngắt mic giữa câu; `MicCapture` hỗ trợ `keepMicWarm`, tự chuyển `16k -> 48k -> 44.1k` + resample, phát hiện `MIC SILENT` và tự fallback `AudioSource`.
-- `AudioPlayer` giữ `AudioTrack` sống suốt session, mặc định phát thoại qua `STREAM_MUSIC` và giữ `AudioManager.MODE_NORMAL`.
-- Bảng **Âm thanh & Chẩn đoán Mic** (`⚙` góc trên bên trái): VU Meter 10 Hz, test mic loopback 3 giây và chỉnh trực tiếp các thông số.
+## Features
+- **Android 6.0–safe USB I/O**: Auto-detects Carlinkit dongles (`VID 0x1314`, `PID 0x1520` / `0x1521`), chunks `bulkTransfer` to 16 KB (API < 28 limit), separates read (`THREAD_PRIORITY_URGENT_AUDIO`) and write threads, and forces audio over USB (`CMD_AUDIO_TRANSFER_OFF`).
+- **Stable Call & Microphone Engine**:
+  - `MicGate` with configurable stop debounce (`1500 ms` default) to prevent cutting off speech.
+  - `MicCapture` with `keepMicWarm`, automatic `16k -> 48k -> 44.1k` sample rate fallback + resampling, automatic unmute, `MIC SILENT` detection, and automatic `AudioSource` fallback.
+  - `AudioPlayer` keeps `AudioTrack` alive throughout the session (no missing first seconds of calls), defaults to `STREAM_MUSIC` and `AudioManager.MODE_NORMAL` to avoid car MCU conflicts.
+- **Fast Resume on Android 6.0**: Safely releases `MediaCodec` when backgrounded and caches SPS/PPS + latest IDR keyframe for quick video recovery without OMX `setOutputSurface` crashes.
+- **Paired Device Picker**: Lists previously paired phones from the dongle (`0x12`), tap to switch/connect (`0x11`) or forget (`0x22`).
+- **In-App Audio & Mic Diagnostics (`⚙`)**: Live 10 Hz VU meter, 3-second mic loopback test, live tuning of `AudioSource`, `Call Stream`, `AudioMode`, `Mic Gain`, `AEC/NS`, and log file path display.
+- **Over-the-Air Wi-Fi Auto-Update**: Checks [GitHub Releases](https://github.com/toanbbpro/AutoKitOpen/releases/latest) every 6 hours, on app launch, or when Wi-Fi connects; downloads in the background and only prompts to install when not actively running Android Auto/CarPlay.
 
-## Build
-Yêu cầu JDK 17 và Android SDK (platform 34):
+## Installation
+1. Download the latest `AutoKitOpen-x.y.z.apk` from [GitHub Releases](https://github.com/toanbbpro/AutoKitOpen/releases/latest) and install it on your Android head unit.
+2. **Important**: Do **not** set the stock AutoKit app (`cn.manstep.phonemirrorBox`) as the default USB handler (or uninstall/disable it) to avoid USB conflicts.
+3. Open **AutoKit Open** and grant **Microphone** and **Storage** permissions.
+4. Plug in your Carlinkit USB dongle and choose **AutoKit Open**.
 
-```powershell
-$env:JAVA_HOME = "C:\Users\ToanBB\Android\jdk17"
-.\gradlew.bat testDebugUnitTest assembleDebug lintDebug --no-daemon
+## Log Location
+Logs are written to `/storage/emulated/0/Download/AutoKitOpen/autokit_yyyyMMdd_HHmmss.log` (up to 10 most recent files). If storage permission is denied, logs fall back to `Android/data/com.toanbb.autokitopen/files/logs`.
+
+## Building Locally
+Requires JDK 17 and Android SDK (API 34):
+
+```bash
+./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
 
-APK debug sẽ được xuất tại `app/build/outputs/apk/debug/app-debug.apk`.
+## Automated Releases (GitHub Actions)
+Signed release APKs are built and published automatically by [`.github/workflows/release.yml`](.github/workflows/release.yml) using the release keystore stored in GitHub Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`).
 
-## Cài đặt & Sử dụng
-1. Copy APK qua USB và cài lên màn hình Android.
-2. **Không đặt app AutoKit gốc (`cn.manstep.phonemirrorBox`) làm mặc định cho USB** (hoặc gỡ/tắt tạm app gốc) để tránh tranh chấp thiết bị.
-3. Mở **AutoKit Open**, cấp quyền **Micro** và **Bộ nhớ**.
-4. Cắm USB dongle Carlinkit và chọn **AutoKit Open**.
-
-## Vị trí file log
-Log được ghi tại `/storage/emulated/0/Download/AutoKitOpen/autokit_yyyyMMdd_HHmmss.log` (giữ tối đa 10 file mới nhất). Nếu chưa có quyền ghi bộ nhớ ngoài, log tạm nằm ở `Android/data/com.toanbb.autokitopen/files/logs`.
-
-## Tự động cập nhật
-- Từ bản **v1.2.0**, ứng dụng tự kiểm tra bản mới trên [GitHub Releases](https://github.com/toanbbpro/AutoKitOpen/releases/latest) mỗi **6 giờ**, khi mở app, hoặc khi Wi-Fi vừa kết nối.
-- Chỉ tự tải ngầm khi có **Wi-Fi**; hộp thoại mời cài đặt chỉ hiện khi không đang chạy Android Auto/CarPlay.
-- Hỗ trợ cài từ **Android 6.0+** (lần đầu Android 6 có thể yêu cầu bật "Nguồn không xác định").
-- Có thể bật/tắt hoặc bấm **Kiểm tra cập nhật ngay** trong nút `⚙`. Log cập nhật mang tag `Update`.
-
-## Quy trình phát hành bản mới (GitHub Actions tự động)
-Release APK được build và ký tự động trên **GitHub Actions** bằng release keystore lưu trong **GitHub Secrets** (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) để mọi bản cập nhật luôn cùng chữ ký.
-
-Để phát hành bản mới `vX.Y.Z`:
-```powershell
-git tag v1.2.2
-git push origin v1.2.2
+To publish a new version `vX.Y.Z`:
+```bash
+git tag v1.3.1
+git push origin v1.3.1
 ```
-GitHub Actions (`.github/workflows/release.yml`) sẽ tự động tính `versionName`/`versionCode` từ tag, chạy unit test + lint, build `assembleRelease`, ký APK và tạo GitHub Release kèm file `AutoKitOpen-X.Y.Z.apk`. App trên xe sẽ tự nhận bản mới qua Wi-Fi.
+GitHub Actions derives `versionName`/`versionCode` from the tag, runs unit tests + lint, builds & signs `assembleRelease`, and creates a GitHub Release with `AutoKitOpen-X.Y.Z.apk` attached.

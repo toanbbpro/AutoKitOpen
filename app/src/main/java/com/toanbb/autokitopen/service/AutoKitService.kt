@@ -47,12 +47,12 @@ class AutoKitService : Service(), UsbDongle.Listener {
         private const val ACTION_HY_MEDIA_BUTTON = "hy.intent.action.MEDIA_BUTTON"
     }
 
-    enum class State(val label: String) {
-        SEARCHING("Đang tìm USB dongle Carlinkit..."),
-        PERMISSION("Đang chờ cấp quyền USB..."),
-        DONGLE_CONNECTED("Đã kết nối dongle, đang chờ điện thoại..."),
-        PHONE_PLUGGED("Đã kết nối điện thoại"),
-        STREAMING("Đang truyền hình")
+    enum class State(val labelRes: Int) {
+        SEARCHING(R.string.state_searching),
+        PERMISSION(R.string.state_permission),
+        DONGLE_CONNECTED(R.string.state_dongle_connected),
+        PHONE_PLUGGED(R.string.state_phone_plugged),
+        STREAMING(R.string.state_streaming)
     }
 
     interface UiCallback {
@@ -82,7 +82,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     @Volatile
     private var currentState: State = State.SEARCHING
     @Volatile
-    private var currentDetail: String = State.SEARCHING.label
+    private var currentDetail: String = ""
     private var viewWidth = 800
     private var viewHeight = 480
     private var phonePlugged = false
@@ -138,6 +138,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     override fun onCreate() {
         super.onCreate()
+        currentDetail = getString(State.SEARCHING.labelRes)
         settings = AudioSettings(this)
         FileLogger.init(this, settings)
         FileLogger.i(TAG, "Service onCreate")
@@ -195,7 +196,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
         if (!usbDongle.isConnected()) return
         FileLogger.i(TAG, "Manual connect requested: $name ($mac)")
         usbDongle.send(Protocol.buildConnectBtAddress(mac))
-        updateState(State.DONGLE_CONNECTED, "Đang kết nối tới $name...")
+        updateState(State.DONGLE_CONNECTED, getString(R.string.state_connecting_to, name))
     }
 
     fun forgetDevice(mac: String) {
@@ -359,8 +360,8 @@ class AutoKitService : Service(), UsbDongle.Listener {
             }
             val notif = builder
                 .setSmallIcon(R.drawable.ic_stat_autokit)
-                .setContentTitle("Đã tải AutoKit Open $version")
-                .setContentText("Chạm để cài đặt bản cập nhật")
+                .setContentTitle(getString(R.string.notif_update_title, version))
+                .setContentText(getString(R.string.notif_update_text))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .build()
@@ -421,15 +422,15 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     // UsbDongle.Listener
     override fun onSearching() {
-        updateState(State.SEARCHING, State.SEARCHING.label)
+        updateState(State.SEARCHING, getString(State.SEARCHING.labelRes))
     }
 
     override fun onPermissionPending() {
-        updateState(State.PERMISSION, State.PERMISSION.label)
+        updateState(State.PERMISSION, getString(State.PERMISSION.labelRes))
     }
 
     override fun onDongleConnected(deviceName: String) {
-        updateState(State.DONGLE_CONNECTED, "Đã kết nối dongle ($deviceName)\nĐang chờ điện thoại...")
+        updateState(State.DONGLE_CONNECTED, getString(R.string.state_dongle_connected_detail, deviceName))
     }
 
     override fun onSessionStopped(reason: String) {
@@ -442,7 +443,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
         micCapture.stopSession()
         audioPlayer.stopSession()
         h264Decoder.stop()
-        updateState(State.SEARCHING, "Đã ngắt kết nối: $reason\nĐang tìm USB dongle...")
+        updateState(State.SEARCHING, getString(R.string.state_disconnected, reason))
     }
 
     override fun onMessage(header: Protocol.Header, payload: ByteArray) {
@@ -454,7 +455,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
                     val nal = payload.copyOfRange(20, payload.size)
                     h264Decoder.feed(vh.width, vh.height, nal)
                     if (currentState != State.STREAMING) {
-                        updateState(State.STREAMING, "Đang truyền hình (${vh.width}x${vh.height})")
+                        updateState(State.STREAMING, getString(R.string.state_streaming_detail, vh.width, vh.height))
                     }
                 }
             }
@@ -480,7 +481,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 audioPlayer.startSession()
                 micCapture.startSession()
                 mainHandler.post { startMediaSession() }
-                updateState(State.PHONE_PLUGGED, "Đã kết nối: $name\nĐang chờ hình ảnh...")
+                updateState(State.PHONE_PLUGGED, getString(R.string.state_phone_plugged_detail, name))
             }
             Protocol.MSG_UNPLUGGED -> {
                 FileLogger.i(TAG, "MSG_UNPLUGGED")
@@ -489,7 +490,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 micGate.reset()
                 micCapture.stopSession()
                 audioPlayer.stopSession()
-                updateState(State.DONGLE_CONNECTED, State.DONGLE_CONNECTED.label)
+                updateState(State.DONGLE_CONNECTED, getString(State.DONGLE_CONNECTED.labelRes))
             }
             Protocol.MSG_COMMAND -> {
                 val cmd = Protocol.parseCommand(payload) ?: return

@@ -28,7 +28,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="AutoKit Open - Âm thanh &amp; Chẩn đoán Mic"
+                android:text="@string/settings_header"
                 android:textColor="#FFFFFF"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -38,7 +38,7 @@
             android:id="@+id/tvVuDb"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Mic đang chờ..."
+            android:text="@string/mic_waiting"
             android:textColor="#A0D8FF"
             android:textSize="14sp" />
 
@@ -56,13 +56,13 @@
             android:id="@+id/btnLoopback"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Test mic 3s (loopback)"
+            android:text="@string/btn_loopback"
             android:layout_marginBottom="16dp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Nguồn thu micro (AudioSource)"
+            android:text="@string/label_mic_source"
             android:textColor="#DDDDDD"
             android:textSize="14sp" />
         <Spinner
@@ -74,7 +74,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Kênh phát âm thanh cuộc gọi (Call Stream)"
+            android:text="@string/label_call_stream"
             android:textColor="#DDDDDD"
             android:textSize="14sp" />
         <Spinner
@@ -86,7 +86,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Chế độ AudioManager khi đang gọi"
+            android:text="@string/label_audio_mode"
             android:textColor="#DDDDDD"
             android:textSize="14sp" />
         <Spinner
@@ -125,28 +125,28 @@
             android:id="@+id/cbKeepWarm"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Giữ micro luôn mở sẵn (keepMicWarm)"
+            android:text="@string/cb_keep_warm"
             android:textColor="#FFFFFF" />
 
         <CheckBox
             android:id="@+id/cbAutoFallback"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Tự đổi AudioSource nếu mic bị im lặng"
+            android:text="@string/cb_auto_fallback"
             android:textColor="#FFFFFF" />
 
         <CheckBox
             android:id="@+id/cbAecNs"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Bật khử vọng / lọc ồn phần cứng (AEC/NS)"
+            android:text="@string/cb_aec_ns"
             android:textColor="#FFFFFF"
             android:layout_marginBottom="10dp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Loại micro (áp dụng ngay cho dongle)"
+            android:text="@string/label_mic_type"
             android:textColor="#DDDDDD"
             android:textSize="14sp" />
         <Spinner
@@ -158,7 +158,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Độ dài gói mic"
+            android:text="@string/label_frame_ms"
             android:textColor="#DDDDDD"
             android:textSize="14sp" />
         <Spinner
@@ -170,7 +170,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Băng tần Wi-Fi dongle (áp dụng lần kết nối sau)"
+            android:text="@string/label_wifi_band"
             android:textColor="#DDDDDD"
             android:textSize="14sp" />
         <Spinner
@@ -182,7 +182,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Độ phân giải video (áp dụng lần kết nối sau)"
+            android:text="@string/label_resolution"
             android:textColor="#DDDDDD"
             android:textSize="14sp" />
         <Spinner
@@ -204,7 +204,7 @@
             android:id="@+id/cbAutoUpdate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Tự động cập nhật khi có Wi-Fi"
+            android:text="@string/cb_auto_update"
             android:textColor="#FFFFFF" />
 
         <TextView
@@ -220,7 +220,7 @@
             android:id="@+id/btnCheckUpdate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Kiểm tra cập nhật ngay"
+            android:text="@string/btn_check_update"
             android:layout_marginBottom="14dp" />
 
         <LinearLayout
@@ -232,14 +232,14 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Áp dụng"
+                android:text="@string/btn_apply"
                 android:layout_marginEnd="8dp" />
             <Button
                 android:id="@+id/btnClose"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Đóng" />
+                android:text="@string/btn_close" />
         </LinearLayout>
 
     </LinearLayout>

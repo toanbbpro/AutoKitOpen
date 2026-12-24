@@ -46,7 +46,7 @@
         <activity
             android:name=".ui.SettingsActivity"
             android:exported="false"
-            android:label="Cài đặt Âm thanh &amp; Mic"
+            android:label="@string/settings_title"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <service

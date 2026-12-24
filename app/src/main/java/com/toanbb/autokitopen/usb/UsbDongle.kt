@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import com.toanbb.autokitopen.R
 import com.toanbb.autokitopen.audio.AudioSettings
 import com.toanbb.autokitopen.log.FileLogger
 import java.util.concurrent.LinkedBlockingQueue
@@ -100,7 +101,7 @@ class UsbDongle(
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     if (device != null && (device.deviceId == activeDevice?.deviceId || isSupportedDevice(device))) {
                         FileLogger.w(TAG, "USB detached: ${device.deviceName}")
-                        stopSession("USB đã rút")
+                        stopSession(context.getString(R.string.reason_usb_detached))
                         mainHandler.postDelayed({ scanAndConnect() }, 1500L)
                     }
                 }
@@ -342,7 +343,7 @@ class UsbDongle(
                 if (got < 0) {
                     if (!isDeviceStillAttached()) {
                         FileLogger.w(TAG, "Device disappeared during header read")
-                        mainHandler.post { stopSession("Mất kết nối USB") }
+                        mainHandler.post { stopSession(context.getString(R.string.reason_usb_lost)) }
                         break
                     }
                     continue
@@ -400,7 +401,7 @@ class UsbDongle(
                     if (!running.get()) break
                     FileLogger.w(TAG, "Failed reading payload len=${header.length} type=${Protocol.messageTypeName(header.type)}")
                     if (!isDeviceStillAttached()) {
-                        mainHandler.post { stopSession("Mất kết nối USB") }
+                        mainHandler.post { stopSession(context.getString(R.string.reason_usb_lost)) }
                         break
                     }
                     continue

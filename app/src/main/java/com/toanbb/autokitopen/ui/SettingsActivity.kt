@@ -90,13 +90,13 @@ class SettingsActivity : Activity() {
             val svc = service
             if (loopbackRunning) {
                 vuMeter.progress = loopbackLevel
-                tvVuDb.text = String.format(Locale.US, "Test loopback: %.1f dBFS", loopbackDb)
+                tvVuDb.text = getString(R.string.mic_loopback_level, loopbackDb)
             } else if (svc != null && svc.isMicCaptureActive()) {
                 vuMeter.progress = svc.getMicLevelPercent()
-                tvVuDb.text = String.format(Locale.US, "Mic session: %.1f dBFS", svc.getMicLevelDb())
+                tvVuDb.text = getString(R.string.mic_session_level, svc.getMicLevelDb())
             } else {
                 vuMeter.progress = 0
-                tvVuDb.text = "Mic đang chờ (bấm Test mic 3s để thử)"
+                tvVuDb.text = getString(R.string.mic_waiting)
             }
             updateLoopbackEnabled()
             handler.postDelayed(this, 100L)
@@ -139,7 +139,7 @@ class SettingsActivity : Activity() {
         sbGain.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val g = 1.0f + progress / 10.0f
-                tvGain.text = String.format(Locale.US, "Độ lợi mic (Gain): %.1fx", g)
+                tvGain.text = getString(R.string.label_mic_gain, g)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -149,45 +149,45 @@ class SettingsActivity : Activity() {
         sbDebounce.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val ms = progress * 100
-                tvDebounce.text = "Giữ mic sau khi ngắt cuộc gọi: ${ms} ms"
+                tvDebounce.text = getString(R.string.label_stop_debounce, ms)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
-        tvLogPath.text = "File log: ${FileLogger.currentLogPath()}"
+        tvLogPath.text = getString(R.string.label_log_file, FileLogger.currentLogPath() ?: getString(R.string.log_not_initialized))
         refreshUpdateStatus()
 
         btnCheckUpdate.setOnClickListener {
             btnCheckUpdate.isEnabled = false
-            tvUpdateStatus.text = "Đang kiểm tra bản cập nhật..."
+            tvUpdateStatus.text = getString(R.string.update_checking)
             UpdateManager.checkAsync(this, force = true) { result ->
                 runOnUiThread {
                     btnCheckUpdate.isEnabled = true
                     when (result) {
                         is UpdateManager.Result.UpToDate -> {
-                            tvUpdateStatus.text = "Đang dùng bản mới nhất (${result.localVersion})"
+                            tvUpdateStatus.text = getString(R.string.update_up_to_date, result.localVersion)
                         }
                         is UpdateManager.Result.Downloaded -> {
-                            tvUpdateStatus.text = "Đã tải bản mới: ${result.version}"
+                            tvUpdateStatus.text = getString(R.string.update_downloaded, result.version)
                             AlertDialog.Builder(this)
-                                .setTitle("Cập nhật AutoKit Open")
-                                .setMessage("Đã tải xong bản ${result.version}. Cài đặt ngay?")
-                                .setPositiveButton("Cài đặt") { _, _ ->
+                                .setTitle(R.string.update_dialog_title)
+                                .setMessage(getString(R.string.update_dialog_msg_downloaded, result.version))
+                                .setPositiveButton(R.string.btn_install) { _, _ ->
                                     try {
                                         startActivity(UpdateManager.installIntent(this, result.file))
                                     } catch (t: Throwable) {
-                                        Toast.makeText(this, "Không mở được trình cài đặt: ${t.message}", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
                                     }
                                 }
-                                .setNegativeButton("Để sau", null)
+                                .setNegativeButton(R.string.btn_later, null)
                                 .show()
                         }
                         is UpdateManager.Result.Skipped -> {
-                            tvUpdateStatus.text = "Bỏ qua: ${result.reason}"
+                            tvUpdateStatus.text = getString(R.string.update_skipped, result.reason)
                         }
                         is UpdateManager.Result.Error -> {
-                            tvUpdateStatus.text = "Lỗi kiểm tra: ${result.message}"
+                            tvUpdateStatus.text = getString(R.string.update_error, result.message)
                         }
                     }
                 }
@@ -198,7 +198,7 @@ class SettingsActivity : Activity() {
         btnApply.setOnClickListener {
             saveValues()
             service?.applyAudioSettings()
-            Toast.makeText(this, "Đã lưu và áp dụng cài đặt âm thanh", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_settings_applied, Toast.LENGTH_SHORT).show()
         }
         btnClose.setOnClickListener { finish() }
 
@@ -208,7 +208,7 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        tvLogPath.text = "File log: ${FileLogger.currentLogPath()}"
+        tvLogPath.text = getString(R.string.label_log_file, FileLogger.currentLogPath() ?: getString(R.string.log_not_initialized))
         refreshUpdateStatus()
     }
 
@@ -216,9 +216,9 @@ class SettingsActivity : Activity() {
         val local = UpdateManager.localVersionName(this)
         val pending = UpdateManager.pendingUpdate(this)
         tvUpdateStatus.text = if (pending != null) {
-            "Hiện tại: $local | Đã tải bản mới: ${pending.first}"
+            getString(R.string.update_current_pending, local, pending.first)
         } else {
-            "Phiên bản hiện tại: $local"
+            getString(R.string.update_current, local)
         }
     }
 
@@ -238,13 +238,22 @@ class SettingsActivity : Activity() {
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             sp.adapter = adapter
         }
-        bind(spMicSource, AudioSettings.MIC_SOURCE_LABELS)
-        bind(spCallStream, arrayOf("STREAM_MUSIC (khuyên dùng)", "STREAM_VOICE_CALL"))
-        bind(spAudioMode, arrayOf("NORMAL - không đổi mode (khuyên dùng)", "MODE_IN_COMMUNICATION"))
-        bind(spMicType, arrayOf("Mic của xe (car)", "Mic của dongle (box)"))
-        bind(spWifiBand, arrayOf("5 GHz", "2.4 GHz"))
-        bind(spFrameMs, arrayOf("20 ms", "40 ms"))
-        bind(spResolution, arrayOf("Tự động theo màn hình", "800x480", "1024x600", "1280x720"))
+        bind(
+            spMicSource,
+            arrayOf(
+                getString(R.string.mic_source_mic),
+                getString(R.string.mic_source_voice_comm),
+                getString(R.string.mic_source_voice_rec),
+                getString(R.string.mic_source_camcorder),
+                getString(R.string.mic_source_default)
+            )
+        )
+        bind(spCallStream, arrayOf(getString(R.string.stream_music_rec), getString(R.string.stream_voice_call)))
+        bind(spAudioMode, arrayOf(getString(R.string.mode_normal_rec), getString(R.string.mode_in_comm)))
+        bind(spMicType, arrayOf(getString(R.string.mic_type_car), getString(R.string.mic_type_box)))
+        bind(spWifiBand, arrayOf(getString(R.string.wifi_5g), getString(R.string.wifi_24g)))
+        bind(spFrameMs, arrayOf(getString(R.string.frame_20ms), getString(R.string.frame_40ms)))
+        bind(spResolution, arrayOf(getString(R.string.res_auto), "800x480", "1024x600", "1280x720"))
     }
 
     private fun loadValues() {
@@ -263,11 +272,11 @@ class SettingsActivity : Activity() {
 
         val gainProg = ((settings.micGain - 1.0f) * 10.0f).toInt().coerceIn(0, 30)
         sbGain.progress = gainProg
-        tvGain.text = String.format(Locale.US, "Độ lợi mic (Gain): %.1fx", settings.micGain)
+        tvGain.text = getString(R.string.label_mic_gain, settings.micGain)
 
         val debProg = (settings.stopDebounceMs / 100).coerceIn(0, 50)
         sbDebounce.progress = debProg
-        tvDebounce.text = "Giữ mic sau khi ngắt cuộc gọi: ${settings.stopDebounceMs} ms"
+        tvDebounce.text = getString(R.string.label_stop_debounce, settings.stopDebounceMs)
     }
 
     private fun saveValues() {
@@ -290,9 +299,9 @@ class SettingsActivity : Activity() {
         val micBusy = service?.isMicCaptureActive() == true
         btnLoopback.isEnabled = !micBusy && !loopbackRunning
         btnLoopback.text = when {
-            loopbackRunning -> "Đang test mic 3s..."
-            micBusy -> "Test mic 3s (tắt khi đang kết nối ĐT)"
-            else -> "Test mic 3s (loopback)"
+            loopbackRunning -> getString(R.string.btn_loopback_running)
+            micBusy -> getString(R.string.btn_loopback_busy)
+            else -> getString(R.string.btn_loopback)
         }
     }
 
@@ -319,7 +328,7 @@ class SettingsActivity : Activity() {
                 rec = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2)
                 if (rec.state != AudioRecord.STATE_INITIALIZED) {
                     runOnUiThread {
-                        Toast.makeText(this, "Không mở được mic (${AudioSettings.micSourceName(source)})", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, getString(R.string.toast_mic_open_failed, AudioSettings.micSourceName(source)), Toast.LENGTH_LONG).show()
                     }
                     FileLogger.w("Loopback", "AudioRecord init failed src=${AudioSettings.micSourceName(source)}")
                     return@Thread
@@ -375,7 +384,7 @@ class SettingsActivity : Activity() {
             } catch (t: Throwable) {
                 FileLogger.e("Loopback", "Error", t)
                 runOnUiThread {
-                    Toast.makeText(this, "Lỗi test mic: ${t.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, getString(R.string.toast_mic_test_error, t.message ?: ""), Toast.LENGTH_LONG).show()
                 }
             } finally {
                 try { aec?.release() } catch (_: Throwable) {}

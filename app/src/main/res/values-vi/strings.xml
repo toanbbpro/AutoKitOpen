@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AutoKit Open</string>
+    <string name="settings_title">Cài đặt Âm thanh &amp; Mic</string>
+    <string name="settings_header">AutoKit Open - Âm thanh &amp; Chẩn đoán Mic</string>
+
+    <!-- Connection states -->
+    <string name="state_searching">Đang tìm USB dongle Carlinkit...</string>
+    <string name="state_permission">Đang chờ cấp quyền USB...</string>
+    <string name="state_dongle_connected">Đã kết nối dongle, đang chờ điện thoại...</string>
+    <string name="state_dongle_connected_detail">Đã kết nối dongle (%1$s)\nĐang chờ điện thoại...</string>
+    <string name="state_phone_plugged">Đã kết nối điện thoại</string>
+    <string name="state_phone_plugged_detail">Đã kết nối: %1$s\nĐang chờ hình ảnh...</string>
+    <string name="state_streaming">Đang truyền hình</string>
+    <string name="state_streaming_detail">Đang truyền hình (%1$dx%2$d)</string>
+    <string name="state_disconnected">Đã ngắt kết nối: %1$s\nĐang tìm USB dongle...</string>
+    <string name="state_connecting_to">Đang kết nối tới %1$s...</string>
+    <string name="reason_usb_detached">USB đã rút</string>
+    <string name="reason_usb_lost">Mất kết nối USB</string>
+
+    <!-- Paired devices -->
+    <string name="bt_dongle_label">Bluetooth dongle: %1$s</string>
+    <string name="paired_devices_header">Thiết bị đã từng kết nối (chạm để kết nối):</string>
+    <string name="forget_device_title">Quên thiết bị</string>
+    <string name="forget_device_message">Xóa \"%1$s\" khỏi danh sách đã ghép đôi trên dongle?</string>
+    <string name="btn_delete">Xóa</string>
+    <string name="btn_cancel">Hủy</string>
+
+    <!-- Permissions -->
+    <string name="toast_need_storage_permission">Cần quyền Bộ nhớ để ghi log ra Download</string>
+
+    <!-- Settings / Diagnostics -->
+    <string name="mic_waiting">Mic đang chờ (bấm Test mic 3s để thử)</string>
+    <string name="mic_loopback_level">Test loopback: %1$.1f dBFS</string>
+    <string name="mic_session_level">Mic session: %1$.1f dBFS</string>
+    <string name="btn_loopback">Test mic 3s (loopback)</string>
+    <string name="btn_loopback_running">Đang test mic 3s...</string>
+    <string name="btn_loopback_busy">Test mic 3s (tắt khi đang kết nối ĐT)</string>
+    <string name="toast_mic_open_failed">Không mở được mic (%1$s)</string>
+    <string name="toast_mic_test_error">Lỗi test mic: %1$s</string>
+
+    <string name="label_mic_source">Nguồn thu micro (AudioSource)</string>
+    <string name="label_call_stream">Kênh phát âm thanh cuộc gọi (Call Stream)</string>
+    <string name="label_audio_mode">Chế độ AudioManager khi đang gọi</string>
+    <string name="label_mic_gain">Độ lợi mic (Gain): %1$.1fx</string>
+    <string name="label_stop_debounce">Giữ mic sau khi ngắt cuộc gọi: %1$d ms</string>
+    <string name="cb_keep_warm">Giữ micro luôn mở sẵn (keepMicWarm)</string>
+    <string name="cb_auto_fallback">Tự đổi AudioSource nếu mic bị im lặng</string>
+    <string name="cb_aec_ns">Bật khử vọng / lọc ồn phần cứng (AEC/NS)</string>
+    <string name="label_mic_type">Loại micro (áp dụng ngay cho dongle)</string>
+    <string name="label_frame_ms">Độ dài gói mic</string>
+    <string name="label_wifi_band">Băng tần Wi-Fi dongle (áp dụng lần kết nối sau)</string>
+    <string name="label_resolution">Độ phân giải video (áp dụng lần kết nối sau)</string>
+    <string name="label_log_file">File log: %1$s</string>
+    <string name="log_not_initialized">(chưa khởi tạo)</string>
+
+    <string name="mic_source_mic">MIC (1) - Mặc định</string>
+    <string name="mic_source_voice_comm">VOICE_COMMUNICATION (7)</string>
+    <string name="mic_source_voice_rec">VOICE_RECOGNITION (6)</string>
+    <string name="mic_source_camcorder">CAMCORDER (5)</string>
+    <string name="mic_source_default">DEFAULT (0)</string>
+
+    <string name="stream_music_rec">STREAM_MUSIC (khuyên dùng)</string>
+    <string name="stream_voice_call">STREAM_VOICE_CALL</string>
+    <string name="mode_normal_rec">NORMAL - không đổi mode (khuyên dùng)</string>
+    <string name="mode_in_comm">MODE_IN_COMMUNICATION</string>
+    <string name="mic_type_car">Mic của xe (car)</string>
+    <string name="mic_type_box">Mic của dongle (box)</string>
+    <string name="wifi_5g">5 GHz</string>
+    <string name="wifi_24g">2.4 GHz</string>
+    <string name="frame_20ms">20 ms</string>
+    <string name="frame_40ms">40 ms</string>
+    <string name="res_auto">Tự động theo màn hình</string>
+
+    <!-- Updates -->
+    <string name="cb_auto_update">Tự động cập nhật khi có Wi-Fi</string>
+    <string name="btn_check_update">Kiểm tra cập nhật ngay</string>
+    <string name="update_checking">Đang kiểm tra bản cập nhật...</string>
+    <string name="update_current">Phiên bản hiện tại: %1$s</string>
+    <string name="update_current_pending">Hiện tại: %1$s | Đã tải bản mới: %2$s</string>
+    <string name="update_up_to_date">Đang dùng bản mới nhất (%1$s)</string>
+    <string name="update_downloaded">Đã tải bản mới: %1$s</string>
+    <string name="update_skipped">Bỏ qua: %1$s</string>
+    <string name="update_error">Lỗi kiểm tra: %1$s</string>
+    <string name="update_dialog_title">Cập nhật AutoKit Open</string>
+    <string name="update_dialog_msg">Có bản mới %1$s – Cài đặt ngay?</string>
+    <string name="update_dialog_msg_downloaded">Đã tải xong bản %1$s. Cài đặt ngay?</string>
+    <string name="btn_install">Cài đặt</string>
+    <string name="btn_later">Để sau</string>
+    <string name="toast_install_failed">Không mở được trình cài đặt: %1$s</string>
+    <string name="notif_update_title">Đã tải AutoKit Open %1$s</string>
+    <string name="notif_update_text">Chạm để cài đặt bản cập nhật</string>
+
+    <!-- Actions -->
+    <string name="btn_apply">Áp dụng</string>
+    <string name="btn_close">Đóng</string>
+    <string name="toast_settings_applied">Đã lưu và áp dụng cài đặt âm thanh</string>
+</resources>

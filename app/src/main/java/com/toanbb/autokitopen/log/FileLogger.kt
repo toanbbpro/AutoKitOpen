@@ -225,7 +225,7 @@ object FileLogger {
         i("Logger", "Settings: ${settings.summary()}")
     }
 
-    fun currentLogPath(): String = logFile?.absolutePath ?: "(chưa khởi tạo)"
+    fun currentLogPath(): String? = logFile?.absolutePath
 
     fun d(tag: String, msg: String) = log("D", tag, msg)
     fun i(tag: String, msg: String) = log("I", tag, msg)

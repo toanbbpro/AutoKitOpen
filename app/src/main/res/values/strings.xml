@@ -1,4 +1,98 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AutoKit Open</string>
+    <string name="settings_title">Audio &amp; Mic Diagnostics</string>
+    <string name="settings_header">AutoKit Open - Audio &amp; Mic Diagnostics</string>
+
+    <!-- Connection states -->
+    <string name="state_searching">Searching for Carlinkit USB dongle...</string>
+    <string name="state_permission">Waiting for USB permission...</string>
+    <string name="state_dongle_connected">Dongle connected, waiting for phone...</string>
+    <string name="state_dongle_connected_detail">Dongle connected (%1$s)\nWaiting for phone...</string>
+    <string name="state_phone_plugged">Phone connected</string>
+    <string name="state_phone_plugged_detail">Connected: %1$s\nWaiting for video...</string>
+    <string name="state_streaming">Streaming</string>
+    <string name="state_streaming_detail">Streaming (%1$dx%2$d)</string>
+    <string name="state_disconnected">Disconnected: %1$s\nSearching for USB dongle...</string>
+    <string name="state_connecting_to">Connecting to %1$s...</string>
+    <string name="reason_usb_detached">USB detached</string>
+    <string name="reason_usb_lost">USB connection lost</string>
+
+    <!-- Paired devices -->
+    <string name="bt_dongle_label">Dongle Bluetooth: %1$s</string>
+    <string name="paired_devices_header">Previously paired devices (tap to connect):</string>
+    <string name="forget_device_title">Forget device</string>
+    <string name="forget_device_message">Remove \"%1$s\" from the dongle\'s paired list?</string>
+    <string name="btn_delete">Remove</string>
+    <string name="btn_cancel">Cancel</string>
+
+    <!-- Permissions -->
+    <string name="toast_need_storage_permission">Storage permission is required to save logs to Download</string>
+
+    <!-- Settings / Diagnostics -->
+    <string name="mic_waiting">Mic idle (tap Test mic 3s to test)</string>
+    <string name="mic_loopback_level">Loopback test: %1$.1f dBFS</string>
+    <string name="mic_session_level">Session mic: %1$.1f dBFS</string>
+    <string name="btn_loopback">Test mic 3s (loopback)</string>
+    <string name="btn_loopback_running">Testing mic 3s...</string>
+    <string name="btn_loopback_busy">Test mic 3s (disabled while phone connected)</string>
+    <string name="toast_mic_open_failed">Could not open mic (%1$s)</string>
+    <string name="toast_mic_test_error">Mic test error: %1$s</string>
+
+    <string name="label_mic_source">Microphone source (AudioSource)</string>
+    <string name="label_call_stream">Call audio output stream (Call Stream)</string>
+    <string name="label_audio_mode">AudioManager mode during calls</string>
+    <string name="label_mic_gain">Mic gain: %1$.1fx</string>
+    <string name="label_stop_debounce">Keep mic open after call ends: %1$d ms</string>
+    <string name="cb_keep_warm">Keep microphone warm (keepMicWarm)</string>
+    <string name="cb_auto_fallback">Auto-switch AudioSource if mic is silent</string>
+    <string name="cb_aec_ns">Enable hardware echo cancellation / noise suppression (AEC/NS)</string>
+    <string name="label_mic_type">Microphone type (applied immediately to dongle)</string>
+    <string name="label_frame_ms">Mic packet frame duration</string>
+    <string name="label_wifi_band">Dongle Wi-Fi band (applies on next connection)</string>
+    <string name="label_resolution">Video resolution (applies on next connection)</string>
+    <string name="label_log_file">Log file: %1$s</string>
+    <string name="log_not_initialized">(not initialized)</string>
+
+    <string name="mic_source_mic">MIC (1) - Default</string>
+    <string name="mic_source_voice_comm">VOICE_COMMUNICATION (7)</string>
+    <string name="mic_source_voice_rec">VOICE_RECOGNITION (6)</string>
+    <string name="mic_source_camcorder">CAMCORDER (5)</string>
+    <string name="mic_source_default">DEFAULT (0)</string>
+
+    <string name="stream_music_rec">STREAM_MUSIC (recommended)</string>
+    <string name="stream_voice_call">STREAM_VOICE_CALL</string>
+    <string name="mode_normal_rec">NORMAL - unchanged (recommended)</string>
+    <string name="mode_in_comm">MODE_IN_COMMUNICATION</string>
+    <string name="mic_type_car">Car microphone (car)</string>
+    <string name="mic_type_box">Dongle microphone (box)</string>
+    <string name="wifi_5g">5 GHz</string>
+    <string name="wifi_24g">2.4 GHz</string>
+    <string name="frame_20ms">20 ms</string>
+    <string name="frame_40ms">40 ms</string>
+    <string name="res_auto">Auto (match screen)</string>
+
+    <!-- Updates -->
+    <string name="cb_auto_update">Auto-update over Wi-Fi</string>
+    <string name="btn_check_update">Check for updates now</string>
+    <string name="update_checking">Checking for updates...</string>
+    <string name="update_current">Current version: %1$s</string>
+    <string name="update_current_pending">Current: %1$s | Downloaded: %2$s</string>
+    <string name="update_up_to_date">Up to date (%1$s)</string>
+    <string name="update_downloaded">Downloaded new version: %1$s</string>
+    <string name="update_skipped">Skipped: %1$s</string>
+    <string name="update_error">Update check failed: %1$s</string>
+    <string name="update_dialog_title">Update AutoKit Open</string>
+    <string name="update_dialog_msg">New version %1$s is available – Install now?</string>
+    <string name="update_dialog_msg_downloaded">Version %1$s downloaded. Install now?</string>
+    <string name="btn_install">Install</string>
+    <string name="btn_later">Later</string>
+    <string name="toast_install_failed">Could not open installer: %1$s</string>
+    <string name="notif_update_title">Downloaded AutoKit Open %1$s</string>
+    <string name="notif_update_text">Tap to install update</string>
+
+    <!-- Actions -->
+    <string name="btn_apply">Apply</string>
+    <string name="btn_close">Close</string>
+    <string name="toast_settings_applied">Audio settings saved and applied</string>
 </resources>

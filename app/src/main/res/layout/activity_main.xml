@@ -30,7 +30,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:text="Đang tìm USB dongle Carlinkit..."
+            android:text="@string/state_searching"
             android:textColor="#FFFFFF"
             android:textSize="18sp" />
 
@@ -57,7 +57,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
                 android:gravity="center"
-                android:text="Thiết bị đã từng kết nối (chạm để kết nối):"
+                android:text="@string/paired_devices_header"
                 android:textColor="#A0D8FF"
                 android:textSize="14sp" />
 
