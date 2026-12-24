@@ -583,6 +583,20 @@ class AutoKitService : Service(), UsbDongle.Listener {
             Protocol.AUDIO_CMD_PHONECALL_START -> {
                 micGate.setCallActive(true)
                 audioPlayer.onPhoneCallStart()
+                if (settings.raiseOnCall) {
+                    mainHandler.post {
+                        try {
+                            startActivity(
+                                Intent(this, MainActivity::class.java).addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                )
+                            )
+                            FileLogger.i(TAG, "Brought MainActivity to front for phone call")
+                        } catch (t: Throwable) {
+                            FileLogger.w(TAG, "raiseOnCall failed: ${t.message}")
+                        }
+                    }
+                }
             }
             Protocol.AUDIO_CMD_PHONECALL_STOP -> {
                 micGate.setCallActive(false)

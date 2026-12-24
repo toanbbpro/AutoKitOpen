@@ -65,6 +65,7 @@
     <string name="label_media_volume">Media volume: %1$d%%</string>
     <string name="label_voice_volume">Call / voice channel volume: %1$d%%</string>
     <string name="cb_perf_overlay">Show performance overlay (FPS/resolution)</string>
+    <string name="cb_raise_on_call">Bring AutoKit to front on phone calls</string>
     <string name="label_log_file">Log file: %1$s</string>
     <string name="log_not_initialized">(not initialized)</string>
 

@@ -283,6 +283,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/cb_perf_overlay"
+            android:textColor="#FFFFFF" />
+
+        <CheckBox
+            android:id="@+id/cbRaiseOnCall"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/cb_raise_on_call"
             android:textColor="#FFFFFF"
             android:layout_marginBottom="12dp" />
 

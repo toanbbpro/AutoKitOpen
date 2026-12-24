@@ -65,6 +65,7 @@
     <string name="label_media_volume">Âm lượng nhạc/media: %1$d%%</string>
     <string name="label_voice_volume">Âm lượng gọi/dẫn đường (kênh voice): %1$d%%</string>
     <string name="cb_perf_overlay">Hiện thông số hiệu năng (FPS/độ phân giải)</string>
+    <string name="cb_raise_on_call">Tự mở màn hình AutoKit khi có cuộc gọi</string>
     <string name="label_log_file">File log: %1$s</string>
     <string name="log_not_initialized">(chưa khởi tạo)</string>
 
