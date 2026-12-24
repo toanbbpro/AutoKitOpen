@@ -2,6 +2,7 @@ package com.toanbb.autokitopen.ui
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -29,6 +30,7 @@ import com.toanbb.autokitopen.audio.AudioSettings
 import com.toanbb.autokitopen.audio.Resampler
 import com.toanbb.autokitopen.log.FileLogger
 import com.toanbb.autokitopen.service.AutoKitService
+import com.toanbb.autokitopen.update.UpdateManager
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 
@@ -53,6 +55,9 @@ class SettingsActivity : Activity() {
     private lateinit var vuMeter: ProgressBar
     private lateinit var tvVuDb: TextView
     private lateinit var tvLogPath: TextView
+    private lateinit var cbAutoUpdate: CheckBox
+    private lateinit var tvUpdateStatus: TextView
+    private lateinit var btnCheckUpdate: Button
     private lateinit var btnLoopback: Button
     private lateinit var btnApply: Button
     private lateinit var btnClose: Button
@@ -120,6 +125,9 @@ class SettingsActivity : Activity() {
         vuMeter = findViewById(R.id.vuMeter)
         tvVuDb = findViewById(R.id.tvVuDb)
         tvLogPath = findViewById(R.id.tvLogPath)
+        cbAutoUpdate = findViewById(R.id.cbAutoUpdate)
+        tvUpdateStatus = findViewById(R.id.tvUpdateStatus)
+        btnCheckUpdate = findViewById(R.id.btnCheckUpdate)
         btnLoopback = findViewById(R.id.btnLoopback)
         btnApply = findViewById(R.id.btnApply)
         btnClose = findViewById(R.id.btnClose)
@@ -148,6 +156,43 @@ class SettingsActivity : Activity() {
         })
 
         tvLogPath.text = "File log: ${FileLogger.currentLogPath()}"
+        refreshUpdateStatus()
+
+        btnCheckUpdate.setOnClickListener {
+            btnCheckUpdate.isEnabled = false
+            tvUpdateStatus.text = "Đang kiểm tra bản cập nhật..."
+            UpdateManager.checkAsync(this, force = true) { result ->
+                runOnUiThread {
+                    btnCheckUpdate.isEnabled = true
+                    when (result) {
+                        is UpdateManager.Result.UpToDate -> {
+                            tvUpdateStatus.text = "Đang dùng bản mới nhất (${result.localVersion})"
+                        }
+                        is UpdateManager.Result.Downloaded -> {
+                            tvUpdateStatus.text = "Đã tải bản mới: ${result.version}"
+                            AlertDialog.Builder(this)
+                                .setTitle("Cập nhật AutoKit Open")
+                                .setMessage("Đã tải xong bản ${result.version}. Cài đặt ngay?")
+                                .setPositiveButton("Cài đặt") { _, _ ->
+                                    try {
+                                        startActivity(UpdateManager.installIntent(this, result.file))
+                                    } catch (t: Throwable) {
+                                        Toast.makeText(this, "Không mở được trình cài đặt: ${t.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                                .setNegativeButton("Để sau", null)
+                                .show()
+                        }
+                        is UpdateManager.Result.Skipped -> {
+                            tvUpdateStatus.text = "Bỏ qua: ${result.reason}"
+                        }
+                        is UpdateManager.Result.Error -> {
+                            tvUpdateStatus.text = "Lỗi kiểm tra: ${result.message}"
+                        }
+                    }
+                }
+            }
+        }
 
         btnLoopback.setOnClickListener { runLoopbackTest() }
         btnApply.setOnClickListener {
@@ -164,6 +209,17 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         tvLogPath.text = "File log: ${FileLogger.currentLogPath()}"
+        refreshUpdateStatus()
+    }
+
+    private fun refreshUpdateStatus() {
+        val local = UpdateManager.localVersionName(this)
+        val pending = UpdateManager.pendingUpdate(this)
+        tvUpdateStatus.text = if (pending != null) {
+            "Hiện tại: $local | Đã tải bản mới: ${pending.first}"
+        } else {
+            "Phiên bản hiện tại: $local"
+        }
     }
 
     override fun onDestroy() {
@@ -203,6 +259,7 @@ class SettingsActivity : Activity() {
         cbAecNs.isChecked = settings.aecNs
         cbKeepWarm.isChecked = settings.keepMicWarm
         cbAutoFallback.isChecked = settings.autoFallbackSource
+        cbAutoUpdate.isChecked = UpdateManager.isAutoUpdateEnabled(this)
 
         val gainProg = ((settings.micGain - 1.0f) * 10.0f).toInt().coerceIn(0, 30)
         sbGain.progress = gainProg
@@ -224,6 +281,7 @@ class SettingsActivity : Activity() {
         settings.aecNs = cbAecNs.isChecked
         settings.keepMicWarm = cbKeepWarm.isChecked
         settings.autoFallbackSource = cbAutoFallback.isChecked
+        UpdateManager.setAutoUpdateEnabled(this, cbAutoUpdate.isChecked)
         settings.micGain = 1.0f + sbGain.progress / 10.0f
         settings.stopDebounceMs = sbDebounce.progress * 100
     }

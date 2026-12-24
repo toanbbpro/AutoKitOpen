@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Binder
@@ -27,9 +28,11 @@ import com.toanbb.autokitopen.audio.MicCapture
 import com.toanbb.autokitopen.audio.MicGate
 import com.toanbb.autokitopen.log.FileLogger
 import com.toanbb.autokitopen.ui.MainActivity
+import com.toanbb.autokitopen.update.UpdateManager
 import com.toanbb.autokitopen.usb.Protocol
 import com.toanbb.autokitopen.usb.UsbDongle
 import com.toanbb.autokitopen.video.H264Decoder
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -40,6 +43,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
         private const val TAG_KEYS = "Keys"
         private const val CHANNEL_ID = "autokit_open_channel"
         private const val NOTIF_ID = 1001
+        private const val UPDATE_NOTIF_ID = 1002
         private const val ACTION_HY_MEDIA_BUTTON = "hy.intent.action.MEDIA_BUTTON"
     }
 
@@ -62,6 +66,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     private val binder = LocalBinder()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val mediaReceiverRegistered = AtomicBoolean(false)
+    private val wifiReceiverRegistered = AtomicBoolean(false)
 
     lateinit var settings: AudioSettings
         private set
@@ -118,6 +123,14 @@ class AutoKitService : Service(), UsbDongle.Listener {
         }
     }
 
+    private val wifiReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (UpdateManager.isOnWifi(context)) {
+                triggerUpdateCheck()
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         settings = AudioSettings(this)
@@ -139,9 +152,11 @@ class AutoKitService : Service(), UsbDongle.Listener {
         usbDongle.configure(settings, viewWidth, viewHeight)
         usbDongle.register()
         registerMediaButtonReceiver()
+        registerWifiReceiver()
 
         startAsForeground()
         mainHandler.postDelayed(statsRunnable, 5000L)
+        triggerUpdateCheck()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -157,6 +172,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
         mainHandler.removeCallbacks(statsRunnable)
         releaseMediaSession()
         unregisterMediaButtonReceiver()
+        unregisterWifiReceiver()
         micCapture.stopSession()
         audioPlayer.stopSession()
         h264Decoder.stop()
@@ -168,6 +184,8 @@ class AutoKitService : Service(), UsbDongle.Listener {
         uiCallback = callback
         callback?.onStateChanged(currentState, currentDetail)
     }
+
+    fun currentState(): State = currentState
 
     fun setViewSize(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
@@ -265,6 +283,62 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 unregisterReceiver(mediaButtonReceiver)
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private fun registerWifiReceiver() {
+        if (!wifiReceiverRegistered.compareAndSet(false, true)) return
+        val filter = IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(wifiReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(wifiReceiver, filter)
+        }
+    }
+
+    private fun unregisterWifiReceiver() {
+        if (wifiReceiverRegistered.compareAndSet(true, false)) {
+            try {
+                unregisterReceiver(wifiReceiver)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun triggerUpdateCheck() {
+        UpdateManager.checkAsync(
+            this,
+            force = false,
+            onDownloaded = { version, file, _ ->
+                mainHandler.post { postUpdateNotification(version, file) }
+            }
+        )
+    }
+
+    private fun postUpdateNotification(version: String, file: File) {
+        try {
+            val installIntent = UpdateManager.installIntent(this, file)
+            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_IMMUTABLE else 0
+            val pi = PendingIntent.getActivity(this, 1002, installIntent, flags)
+            val builder = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(this, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            val notif = builder
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle("Đã tải AutoKit Open $version")
+                .setContentText("Chạm để cài đặt bản cập nhật")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(UPDATE_NOTIF_ID, notif)
+        } catch (t: Throwable) {
+            FileLogger.w(UpdateManager.TAG, "Failed posting update notification: ${t.message}")
         }
     }
 

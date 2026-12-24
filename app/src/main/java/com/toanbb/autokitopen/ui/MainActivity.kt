@@ -3,6 +3,7 @@ package com.toanbb.autokitopen.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import android.widget.Toast
 import com.toanbb.autokitopen.R
 import com.toanbb.autokitopen.log.FileLogger
 import com.toanbb.autokitopen.service.AutoKitService
+import com.toanbb.autokitopen.update.UpdateManager
 import com.toanbb.autokitopen.usb.Protocol
 
 class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallback {
@@ -35,6 +37,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
 
     private var service: AutoKitService? = null
     private var bound = false
+    private var shownForVersion: String? = null
+    private var updateDialog: AlertDialog? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -93,6 +97,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         applyImmersiveMode()
         FileLogger.tryUpgradeToPublic(applicationContext)
         service?.triggerScan()
+        maybeShowUpdateDialog(service?.currentState() ?: AutoKitService.State.SEARCHING)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -131,6 +136,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     }
 
     override fun onDestroy() {
+        updateDialog?.dismiss()
+        updateDialog = null
         if (bound) {
             service?.setUiCallback(null)
             service?.setSurface(null)
@@ -208,7 +215,31 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
                 statusText.visibility = View.VISIBLE
                 statusText.text = detail
             }
+            if (state == AutoKitService.State.SEARCHING || state == AutoKitService.State.DONGLE_CONNECTED) {
+                maybeShowUpdateDialog(state)
+            }
         }
+    }
+
+    private fun maybeShowUpdateDialog(state: AutoKitService.State) {
+        if (state == AutoKitService.State.PHONE_PLUGGED || state == AutoKitService.State.STREAMING) return
+        val pending = UpdateManager.pendingUpdate(this) ?: return
+        val (ver, file) = pending
+        if (shownForVersion == ver || updateDialog?.isShowing == true) return
+        if (isFinishing || isDestroyed) return
+        shownForVersion = ver
+        updateDialog = AlertDialog.Builder(this)
+            .setTitle("Cập nhật AutoKit Open")
+            .setMessage("Có bản mới $ver – Cài đặt ngay?")
+            .setPositiveButton("Cài đặt") { _, _ ->
+                try {
+                    startActivity(UpdateManager.installIntent(this, file))
+                } catch (t: Throwable) {
+                    Toast.makeText(this, "Không mở được trình cài đặt: ${t.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Để sau", null)
+            .show()
     }
 
     @Suppress("DEPRECATION")

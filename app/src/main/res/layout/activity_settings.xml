@@ -183,6 +183,29 @@
             android:text="File log: -"
             android:textColor="#9AA4AE"
             android:textSize="12sp"
+            android:layout_marginBottom="12dp" />
+
+        <CheckBox
+            android:id="@+id/cbAutoUpdate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Tự động cập nhật khi có Wi-Fi"
+            android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/tvUpdateStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Phiên bản hiện tại: -"
+            android:textColor="#A0D8FF"
+            android:textSize="13sp"
+            android:layout_marginBottom="6dp" />
+
+        <Button
+            android:id="@+id/btnCheckUpdate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Kiểm tra cập nhật ngay"
             android:layout_marginBottom="14dp" />
 
         <LinearLayout
