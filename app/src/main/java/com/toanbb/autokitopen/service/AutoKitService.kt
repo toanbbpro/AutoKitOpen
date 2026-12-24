@@ -285,6 +285,10 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     fun isMicCaptureActive(): Boolean = micCapture.isRunning()
 
+    fun reclaimAudioFocus() {
+        if (phonePlugged) audioPlayer.reclaimFocus()
+    }
+
     fun getMicLevelPercent(): Int = micCapture.getCurrentLevelPercent()
 
     fun getMicLevelDb(): Float = micCapture.getCurrentDb()
@@ -586,6 +590,9 @@ class AutoKitService : Service(), UsbDongle.Listener {
             }
             Protocol.AUDIO_CMD_SIRI_STOP -> {
                 micGate.setSiriActive(false)
+            }
+            Protocol.AUDIO_CMD_MEDIA_START -> {
+                audioPlayer.reclaimFocus()
             }
         }
     }

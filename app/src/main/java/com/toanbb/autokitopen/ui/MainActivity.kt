@@ -124,6 +124,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         applyVideoFit()
         FileLogger.tryUpgradeToPublic(applicationContext)
         service?.triggerScan()
+        service?.reclaimAudioFocus()
         maybeShowUpdateDialog(service?.currentState() ?: AutoKitService.State.SEARCHING)
     }
 

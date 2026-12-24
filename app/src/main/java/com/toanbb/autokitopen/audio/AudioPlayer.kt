@@ -13,6 +13,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+internal fun duckFactorFor(focusChange: Int): Float? = when (focusChange) {
+    AudioManager.AUDIOFOCUS_GAIN -> 1f
+    AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> 0f
+    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> 0.3f
+    else -> null
+}
+
 class AudioPlayer(
     context: Context,
     private val settings: AudioSettings
@@ -24,10 +31,20 @@ class AudioPlayer(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val tracks = ConcurrentHashMap<String, PcmTrack>()
     private val focusGranted = AtomicBoolean(false)
+    @Volatile
+    private var mediaDuck = 1f
     private var previousAudioMode: Int? = null
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         FileLogger.i(TAG, "AudioFocus changed: $change")
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> focusGranted.set(false)
+            AudioManager.AUDIOFOCUS_GAIN -> focusGranted.set(true)
+        }
+        duckFactorFor(change)?.let {
+            mediaDuck = it
+            applyGains()
+        }
     }
 
     fun startSession() {
@@ -37,7 +54,14 @@ class AudioPlayer(
     fun stopSession() {
         restoreAudioMode()
         releaseAllTracks()
+        mediaDuck = 1f
         abandonFocus()
+    }
+
+    fun reclaimFocus() {
+        if (!focusGranted.get()) {
+            requestFocus()
+        }
     }
 
     fun restartTracks() {
@@ -69,14 +93,25 @@ class AudioPlayer(
         val key = "$decodeType-$audioType"
         val track = tracks.getOrPut(key) {
             val fmt = Protocol.decodeFormat(decodeType)
-            val stream = if (Protocol.isVoiceDecodeType(decodeType)) {
+            val isVoice = Protocol.isVoiceDecodeType(decodeType)
+            val stream = if (isVoice) {
                 settings.resolveAndroidCallStream()
             } else {
                 AudioManager.STREAM_MUSIC
             }
-            PcmTrack(key, fmt.sampleRate, fmt.channels, stream).also { it.start() }
+            PcmTrack(key, fmt.sampleRate, fmt.channels, stream, isVoice).also {
+                it.setGain(if (isVoice) 1f else mediaDuck)
+                it.start()
+            }
         }
         track.enqueue(data)
+    }
+
+    private fun applyGains() {
+        val duck = mediaDuck
+        for (t in tracks.values) {
+            t.setGain(if (t.isVoice) 1f else duck)
+        }
     }
 
     private fun restoreAudioMode() {
@@ -98,7 +133,12 @@ class AudioPlayer(
                 AudioManager.STREAM_MUSIC,
                 AudioManager.AUDIOFOCUS_GAIN
             )
-            focusGranted.set(res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+            val granted = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            focusGranted.set(granted)
+            if (granted) {
+                mediaDuck = 1f
+                applyGains()
+            }
             FileLogger.i(TAG, "requestAudioFocus result=$res")
         } catch (t: Throwable) {
             FileLogger.w(TAG, "requestAudioFocus failed: ${t.message}")
@@ -130,7 +170,8 @@ class AudioPlayer(
         val key: String,
         val sampleRate: Int,
         val channels: Int,
-        val streamType: Int
+        val streamType: Int,
+        val isVoice: Boolean
     ) {
         private val bytesPerSec = sampleRate * channels * 2
         private val maxQueuedBytes = (bytesPerSec / 2).coerceAtLeast(16000) // ~500 ms cap
@@ -138,8 +179,18 @@ class AudioPlayer(
         private val queuedBytes = AtomicInteger(0)
         private val droppedCount = AtomicInteger(0)
         private val running = AtomicBoolean(false)
+        @Volatile
+        private var gain = 1f
         private var track: AudioTrack? = null
         private var thread: Thread? = null
+
+        fun setGain(g: Float) {
+            gain = g
+            try {
+                track?.setVolume(g)
+            } catch (_: Throwable) {
+            }
+        }
 
         fun start() {
             val channelConfig = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
@@ -164,6 +215,7 @@ class AudioPlayer(
                     return
                 }
                 at.play()
+                at.setVolume(gain)
                 track = at
                 running.set(true)
                 FileLogger.i(
