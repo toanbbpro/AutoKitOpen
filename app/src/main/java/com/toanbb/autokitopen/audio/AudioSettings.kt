@@ -141,7 +141,7 @@ class AudioSettings(context: Context) {
         set(v) = prefs.edit().putBoolean("showPerfOverlay", v).apply()
 
     var raiseOnCall: Boolean
-        get() = prefs.getBoolean("raiseOnCall", true)
+        get() = prefs.getBoolean("raiseOnCall", false)
         set(v) = prefs.edit().putBoolean("raiseOnCall", v).apply()
 
     var dpi: Int
