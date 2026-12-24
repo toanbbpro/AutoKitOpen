@@ -7,3 +7,5 @@ local.properties
 .idea/
 captures/
 dist/
+*.jks
+*.keystore

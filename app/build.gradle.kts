@@ -7,17 +7,39 @@ android {
     namespace = "com.toanbb.autokitopen"
     compileSdk = 34
 
+    val envVersionName = System.getenv("RELEASE_VERSION_NAME")
+        ?.removePrefix("v")
+        ?.takeIf { it.isNotBlank() }
+    val envVersionCode = System.getenv("RELEASE_VERSION_CODE")?.toIntOrNull()
+
     defaultConfig {
         applicationId = "com.toanbb.autokitopen"
         minSdk = 21
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = envVersionCode ?: 10201
+        versionName = envVersionName ?: "1.2.1"
+    }
+
+    val releaseStoreFile = System.getenv("RELEASE_STORE_FILE")
+    val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+
+    signingConfigs {
+        if (!releaseStoreFile.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

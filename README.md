@@ -38,15 +38,12 @@ Log được ghi tại `/storage/emulated/0/Download/AutoKitOpen/autokit_yyyyMMd
 - Hỗ trợ cài từ **Android 6.0+** (lần đầu Android 6 có thể yêu cầu bật "Nguồn không xác định").
 - Có thể bật/tắt hoặc bấm **Kiểm tra cập nhật ngay** trong nút `⚙`. Log cập nhật mang tag `Update`.
 
-## Quy trình phát hành bản mới
-> **Lưu ý chữ ký**: Mọi bản APK phát hành phải ký bằng cùng debug keystore (`%USERPROFILE%\.android\debug.keystore`) thì Android mới cho phép cài đè cập nhật.
+## Quy trình phát hành bản mới (GitHub Actions tự động)
+Release APK được build và ký tự động trên **GitHub Actions** bằng release keystore lưu trong **GitHub Secrets** (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) để mọi bản cập nhật luôn cùng chữ ký.
 
-1. Tăng `versionCode` và `versionName` trong `app/build.gradle.kts`.
-2. Build & test:
-   ```powershell
-   $env:JAVA_HOME = "C:\Users\ToanBB\Android\jdk17"
-   .\gradlew.bat testDebugUnitTest assembleDebug lintDebug --no-daemon
-   Copy-Item app\build\outputs\apk\debug\app-debug.apk dist\AutoKitOpen-x.y.z.apk -Force
-   ```
-3. Commit, tạo tag `vx.y.z` và push lên `main`.
-4. Tạo GitHub Release cho tag `vx.y.z` và đính kèm `AutoKitOpen-x.y.z.apk`.
+Để phát hành bản mới `vX.Y.Z`:
+```powershell
+git tag v1.2.2
+git push origin v1.2.2
+```
+GitHub Actions (`.github/workflows/release.yml`) sẽ tự động tính `versionName`/`versionCode` từ tag, chạy unit test + lint, build `assembleRelease`, ký APK và tạo GitHub Release kèm file `AutoKitOpen-X.Y.Z.apk`. App trên xe sẽ tự nhận bản mới qua Wi-Fi.
