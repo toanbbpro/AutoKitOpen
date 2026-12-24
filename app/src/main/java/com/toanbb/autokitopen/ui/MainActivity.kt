@@ -18,22 +18,29 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.toanbb.autokitopen.R
+import com.toanbb.autokitopen.audio.AudioSettings
 import com.toanbb.autokitopen.log.FileLogger
 import com.toanbb.autokitopen.service.AutoKitService
 import com.toanbb.autokitopen.update.UpdateManager
 import com.toanbb.autokitopen.usb.Protocol
+import com.toanbb.autokitopen.video.fitSize
 
 class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallback {
     companion object {
         private const val REQ_PERMISSIONS = 100
     }
 
+    private lateinit var rootFrame: View
     private lateinit var surfaceView: SurfaceView
+    private var videoW = 0
+    private var videoH = 0
     private lateinit var statusContainer: View
     private lateinit var statusText: TextView
     private lateinit var btInfoText: TextView
@@ -52,8 +59,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
             service = svc
             bound = true
             svc.setUiCallback(this@MainActivity)
-            if (surfaceView.width > 0 && surfaceView.height > 0) {
-                svc.setViewSize(surfaceView.width, surfaceView.height)
+            if (rootFrame.width > 0 && rootFrame.height > 0) {
+                svc.setViewSize(rootFrame.width, rootFrame.height)
             }
             val holder = surfaceView.holder
             if (holder.surface != null && holder.surface.isValid) {
@@ -75,7 +82,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         setContentView(R.layout.activity_main)
         applyImmersiveMode()
 
+        rootFrame = findViewById(R.id.rootFrame)
         surfaceView = findViewById(R.id.videoSurface)
+        rootFrame.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val nw = right - left
+            val nh = bottom - top
+            if (nw != oldRight - oldLeft || nh != oldBottom - oldTop) {
+                service?.setViewSize(nw, nh)
+                v.post { applyVideoFit() }
+            }
+        }
         statusContainer = findViewById(R.id.statusContainer)
         statusText = findViewById(R.id.statusText)
         btInfoText = findViewById(R.id.btInfoText)
@@ -105,6 +121,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     override fun onResume() {
         super.onResume()
         applyImmersiveMode()
+        applyVideoFit()
         FileLogger.tryUpgradeToPublic(applicationContext)
         service?.triggerScan()
         maybeShowUpdateDialog(service?.currentState() ?: AutoKitService.State.SEARCHING)
@@ -209,7 +226,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        service?.setViewSize(width, height)
         service?.setSurface(holder.surface)
     }
 
@@ -228,6 +244,31 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
             if (state == AutoKitService.State.SEARCHING || state == AutoKitService.State.DONGLE_CONNECTED) {
                 maybeShowUpdateDialog(state)
             }
+        }
+    }
+
+    override fun onVideoSizeChanged(width: Int, height: Int) {
+        videoW = width
+        videoH = height
+        applyVideoFit()
+    }
+
+    private fun applyVideoFit() {
+        val rw = rootFrame.width
+        val rh = rootFrame.height
+        if (rw <= 0 || rh <= 0) return
+        val keepAspect = AudioSettings(this).videoFit == AudioSettings.VIDEO_FIT_ASPECT
+        val (targetW, targetH) = if (keepAspect && videoW > 0 && videoH > 0) {
+            fitSize(rw, rh, videoW, videoH)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT to ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val lp = surfaceView.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != targetW || lp.height != targetH || lp.gravity != Gravity.CENTER) {
+            lp.width = targetW
+            lp.height = targetH
+            lp.gravity = Gravity.CENTER
+            surfaceView.layoutParams = lp
         }
     }
 

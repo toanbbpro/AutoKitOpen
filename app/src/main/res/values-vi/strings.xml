@@ -53,6 +53,9 @@
     <string name="label_resolution">Độ phân giải video (áp dụng lần kết nối sau)</string>
     <string name="label_dpi">Mật độ hiển thị DPI (thấp hơn = hiện nhiều nội dung hơn, áp dụng lần kết nối sau)</string>
     <string name="dpi_default">%1$d (mặc định)</string>
+    <string name="label_video_fit">Chế độ khung hình video</string>
+    <string name="video_fit_stretch">Kéo giãn toàn màn hình</string>
+    <string name="video_fit_aspect">Giữ đúng tỷ lệ (viền đen)</string>
     <string name="label_log_file">File log: %1$s</string>
     <string name="log_not_initialized">(chưa khởi tạo)</string>
 

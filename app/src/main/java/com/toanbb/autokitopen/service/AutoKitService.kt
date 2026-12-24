@@ -58,6 +58,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     interface UiCallback {
         fun onStateChanged(state: State, detail: String)
         fun onPairedDevicesChanged(devices: List<Protocol.PairedDevice>, btName: String?)
+        fun onVideoSizeChanged(width: Int, height: Int)
     }
 
     inner class LocalBinder : Binder() {
@@ -85,6 +86,10 @@ class AutoKitService : Service(), UsbDongle.Listener {
     private var currentDetail: String = ""
     private var viewWidth = 800
     private var viewHeight = 480
+    @Volatile
+    private var videoW = 0
+    @Volatile
+    private var videoH = 0
     private var phonePlugged = false
     @Volatile
     private var pairedDevices: List<Protocol.PairedDevice> = emptyList()
@@ -190,6 +195,9 @@ class AutoKitService : Service(), UsbDongle.Listener {
         uiCallback = callback
         callback?.onStateChanged(currentState, currentDetail)
         callback?.onPairedDevicesChanged(pairedDevices, dongleBtName)
+        if (videoW > 0 && videoH > 0) {
+            callback?.onVideoSizeChanged(videoW, videoH)
+        }
     }
 
     fun connectToDevice(mac: String, name: String) {
@@ -451,6 +459,13 @@ class AutoKitService : Service(), UsbDongle.Listener {
             Protocol.MSG_VIDEO_DATA -> {
                 videoCount.incrementAndGet()
                 val vh = Protocol.parseVideoHeader(payload) ?: return
+                if (vh.width > 0 && vh.height > 0 && (vh.width != videoW || vh.height != videoH)) {
+                    videoW = vh.width
+                    videoH = vh.height
+                    val w = vh.width
+                    val h = vh.height
+                    mainHandler.post { uiCallback?.onVideoSizeChanged(w, h) }
+                }
                 if (payload.size > 20) {
                     val nal = payload.copyOfRange(20, payload.size)
                     h264Decoder.feed(vh.width, vh.height, nal)

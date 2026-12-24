@@ -29,6 +29,9 @@ class AudioSettings(context: Context) {
 
         val DPI_OPTIONS = intArrayOf(120, 160, 190, 220, 240)
 
+        const val VIDEO_FIT_STRETCH = 0
+        const val VIDEO_FIT_ASPECT = 1
+
         val MIC_SOURCES = intArrayOf(
             MediaRecorder.AudioSource.MIC,                 // 1 (default)
             MediaRecorder.AudioSource.VOICE_COMMUNICATION, // 7
@@ -113,6 +116,10 @@ class AudioSettings(context: Context) {
         get() = prefs.getInt("dpi", 160)
         set(v) = prefs.edit().putInt("dpi", v).apply()
 
+    var videoFit: Int
+        get() = prefs.getInt("videoFit", VIDEO_FIT_STRETCH)
+        set(v) = prefs.edit().putInt("videoFit", v).apply()
+
     fun resolveAndroidCallStream(): Int =
         if (callStream == STREAM_VOICE_CALL) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
 
@@ -139,5 +146,5 @@ class AudioSettings(context: Context) {
             "frameMs=$micFrameMs, debounceMs=$stopDebounceMs, " +
             "micType=${if (micType == MIC_BOX) "box" else "car"}, " +
             "wifi=${if (wifiBand == WIFI_24G) "2.4G" else "5G"}, " +
-            "res=$resolution, dpi=$dpi, fps=$fps"
+            "res=$resolution, dpi=$dpi, fit=$videoFit, fps=$fps"
 }

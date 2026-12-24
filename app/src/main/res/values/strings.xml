@@ -53,6 +53,9 @@
     <string name="label_resolution">Video resolution (applies on next connection)</string>
     <string name="label_dpi">Display density DPI (lower = more content, applies on next connection)</string>
     <string name="dpi_default">%1$d (default)</string>
+    <string name="label_video_fit">Video fit mode</string>
+    <string name="video_fit_stretch">Stretch to fill</string>
+    <string name="video_fit_aspect">Keep aspect ratio (letterbox)</string>
     <string name="label_log_file">Log file: %1$s</string>
     <string name="log_not_initialized">(not initialized)</string>
 

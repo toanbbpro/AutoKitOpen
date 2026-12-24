@@ -46,6 +46,7 @@ class SettingsActivity : Activity() {
     private lateinit var spFrameMs: Spinner
     private lateinit var spResolution: Spinner
     private lateinit var spDpi: Spinner
+    private lateinit var spVideoFit: Spinner
     private lateinit var cbAecNs: CheckBox
     private lateinit var cbKeepWarm: CheckBox
     private lateinit var cbAutoFallback: CheckBox
@@ -117,6 +118,7 @@ class SettingsActivity : Activity() {
         spFrameMs = findViewById(R.id.spFrameMs)
         spResolution = findViewById(R.id.spResolution)
         spDpi = findViewById(R.id.spDpi)
+        spVideoFit = findViewById(R.id.spVideoFit)
         cbAecNs = findViewById(R.id.cbAecNs)
         cbKeepWarm = findViewById(R.id.cbKeepWarm)
         cbAutoFallback = findViewById(R.id.cbAutoFallback)
@@ -262,6 +264,7 @@ class SettingsActivity : Activity() {
                 if (d == 160) getString(R.string.dpi_default, d) else d.toString()
             }.toTypedArray()
         )
+        bind(spVideoFit, arrayOf(getString(R.string.video_fit_stretch), getString(R.string.video_fit_aspect)))
     }
 
     private fun loadValues() {
@@ -274,6 +277,7 @@ class SettingsActivity : Activity() {
         spFrameMs.setSelection(if (settings.micFrameMs == 40) 1 else 0)
         spResolution.setSelection(settings.resolution.coerceIn(0, 5))
         spDpi.setSelection(AudioSettings.DPI_OPTIONS.indexOf(settings.dpi).coerceAtLeast(1))
+        spVideoFit.setSelection(settings.videoFit.coerceIn(0, 1))
         cbAecNs.isChecked = settings.aecNs
         cbKeepWarm.isChecked = settings.keepMicWarm
         cbAutoFallback.isChecked = settings.autoFallbackSource
@@ -297,6 +301,7 @@ class SettingsActivity : Activity() {
         settings.micFrameMs = if (spFrameMs.selectedItemPosition == 1) 40 else 20
         settings.resolution = spResolution.selectedItemPosition
         settings.dpi = AudioSettings.DPI_OPTIONS[spDpi.selectedItemPosition]
+        settings.videoFit = spVideoFit.selectedItemPosition
         settings.aecNs = cbAecNs.isChecked
         settings.keepMicWarm = cbKeepWarm.isChecked
         settings.autoFallbackSource = cbAutoFallback.isChecked
