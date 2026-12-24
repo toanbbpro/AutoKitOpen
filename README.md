@@ -21,7 +21,8 @@ An open-source replacement for the closed/Jiagu-packed Carlinkit AutoKit app for
   - `AudioPlayer` keeps `AudioTrack` alive throughout the session (no missing first seconds of calls), defaults to `STREAM_MUSIC` and `AudioManager.MODE_NORMAL` to avoid car MCU conflicts.
 - **Fast Resume on Android 6.0**: Safely releases `MediaCodec` when backgrounded and caches SPS/PPS + latest IDR keyframe for quick video recovery without OMX `setOutputSurface` crashes.
 - **Paired Device Picker**: Lists previously paired phones from the dongle (`0x12`), tap to switch/connect (`0x11`) or forget (`0x22`).
-- **In-App Audio & Mic Diagnostics (`⚙`)**: Live 10 Hz VU meter, 3-second mic loopback test, live tuning of `AudioSource`, `Call Stream`, `AudioMode`, `Mic Gain`, `AEC/NS`, and log file path display.
+- **In-App Audio & Mic Diagnostics (`⚙` bottom-right)**: Live 10 Hz VU meter, 3-second mic loopback test, live tuning of `AudioSource`, `Call Stream`, `AudioMode`, `Mic Gain`, `AEC/NS`, and log file path display.
+- **Display, Audio & Controls (v2.0.0)**: Configurable DPI (`120–240`, lower shows more content), Video Fit mode (stretch or keep aspect ratio), Night mode (off / on / follow system), FPS (`30`/`60`) & media sync delay, audio-focus duck/mute for media, separate media and call/voice channel volume, optional live performance overlay, bring app to front on phone calls, voice-assistant key (`CMD_SIRI`), and **Exit app completely** button (clears foreground notification).
 - **Over-the-Air Wi-Fi Auto-Update**: Checks [GitHub Releases](https://github.com/toanbbpro/AutoKitOpen/releases/latest) every 6 hours, on app launch, or when Wi-Fi connects; downloads in the background and only prompts to install when not actively running Android Auto/CarPlay.
 
 ## Installation
@@ -45,7 +46,7 @@ Signed release APKs are built and published automatically by [`.github/workflows
 
 To publish a new version `vX.Y.Z`:
 ```bash
-git tag v1.3.1
-git push origin v1.3.1
+git tag v2.0.0
+git push origin v2.0.0
 ```
 GitHub Actions derives `versionName`/`versionCode` from the tag, runs unit tests + lint, builds & signs `assembleRelease`, and creates a GitHub Release with `AutoKitOpen-X.Y.Z.apk` attached.
