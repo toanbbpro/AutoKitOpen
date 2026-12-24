@@ -138,4 +138,13 @@ class ProtocolTest {
         val forget = Protocol.buildForgetBtAddress("11:22:33:44:55:66")
         assertEquals(Protocol.MSG_FORGET_BT_ADDR, Protocol.parseHeader(forget)!!.type)
     }
+
+    @Test
+    fun boxSettingsEncodesMediaDelay() {
+        val pkt = Protocol.buildBoxSettings(1024, 600, mediaDelay = 500, syncTimeEpochSec = 1L)
+        val hdr = Protocol.parseHeader(pkt)!!
+        assertEquals(Protocol.MSG_BOX_SETTINGS, hdr.type)
+        val json = String(pkt.copyOfRange(16, 16 + hdr.length), Charsets.US_ASCII)
+        assertTrue(json.contains("\"mediaDelay\":500"))
+    }
 }

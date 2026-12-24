@@ -121,8 +121,12 @@ class AudioSettings(context: Context) {
         set(v) = prefs.edit().putInt("resolution", v).apply()
 
     var fps: Int
-        get() = prefs.getInt("fps", 30)
-        set(v) = prefs.edit().putInt("fps", v).apply()
+        get() = if (prefs.getInt("fps", 30) == 60) 60 else 30
+        set(v) = prefs.edit().putInt("fps", if (v == 60) 60 else 30).apply()
+
+    var mediaDelayMs: Int
+        get() = prefs.getInt("mediaDelayMs", 300).coerceIn(100, 1000)
+        set(v) = prefs.edit().putInt("mediaDelayMs", v.coerceIn(100, 1000)).apply()
 
     var dpi: Int
         get() = prefs.getInt("dpi", 160)
@@ -168,5 +172,5 @@ class AudioSettings(context: Context) {
             "frameMs=$micFrameMs, debounceMs=$stopDebounceMs, " +
             "micType=${if (micType == MIC_BOX) "box" else "car"}, " +
             "wifi=${if (wifiBand == WIFI_24G) "2.4G" else "5G"}, " +
-            "res=$resolution, dpi=$dpi, fit=$videoFit, night=$nightMode, fps=$fps"
+            "res=$resolution, dpi=$dpi, fit=$videoFit, night=$nightMode, fps=$fps, delay=$mediaDelayMs"
 }

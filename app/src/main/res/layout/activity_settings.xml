@@ -225,6 +225,31 @@
             android:id="@+id/spNightMode"
             android:layout_width="match_parent"
             android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_fps"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spFps"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:id="@+id/tvMediaDelay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Media sync delay: 300 ms"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <SeekBar
+            android:id="@+id/sbMediaDelay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:layout_marginBottom="12dp" />
 
         <TextView

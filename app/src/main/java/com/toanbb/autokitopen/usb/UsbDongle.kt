@@ -240,8 +240,9 @@ class UsbDongle(
 
         val dpi = settings?.dpi ?: 160
         val night = settings?.isNightActive() ?: false
+        val mediaDelay = settings?.mediaDelayMs ?: 300
 
-        FileLogger.i(TAG, "Sending init sequence: ${w}x${h}@${fps} dpi=$dpi night=$night wifi=${if (use5g) "5G" else "2.4G"} mic=${if (useCarMic) "car" else "box"}")
+        FileLogger.i(TAG, "Sending init sequence: ${w}x${h}@${fps} dpi=$dpi night=$night delay=$mediaDelay wifi=${if (use5g) "5G" else "2.4G"} mic=${if (useCarMic) "car" else "box"}")
 
         send(Protocol.buildSendNumber(dpi, Protocol.FILE_DPI))
         send(Protocol.buildOpen(width = w, height = h, fps = fps, format = 5, packetMax = 49152, iBoxVersion = 2, phoneWorkMode = 2))
@@ -249,7 +250,7 @@ class UsbDongle(
         send(Protocol.buildSendNumber(0, Protocol.FILE_HAND_DRIVE_MODE))
         send(Protocol.buildSendBoolean(true, Protocol.FILE_CHARGE_MODE))
         send(Protocol.buildSendBoolean(true, Protocol.FILE_ANDROID_WORK_MODE))
-        send(Protocol.buildBoxSettings(width = w, height = h, mediaDelay = 300))
+        send(Protocol.buildBoxSettings(width = w, height = h, mediaDelay = mediaDelay))
         send(Protocol.buildCommand(Protocol.CMD_WIFI_ENABLE))
         send(Protocol.buildCommand(if (use5g) Protocol.CMD_WIFI_5G else Protocol.CMD_WIFI_24G))
         send(Protocol.buildCommand(if (useCarMic) Protocol.CMD_MIC else Protocol.CMD_BOX_MIC))

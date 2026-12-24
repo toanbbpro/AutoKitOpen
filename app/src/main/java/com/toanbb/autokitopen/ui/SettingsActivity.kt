@@ -48,6 +48,9 @@ class SettingsActivity : Activity() {
     private lateinit var spDpi: Spinner
     private lateinit var spVideoFit: Spinner
     private lateinit var spNightMode: Spinner
+    private lateinit var spFps: Spinner
+    private lateinit var tvMediaDelay: TextView
+    private lateinit var sbMediaDelay: SeekBar
     private lateinit var cbAecNs: CheckBox
     private lateinit var cbKeepWarm: CheckBox
     private lateinit var cbAutoFallback: CheckBox
@@ -121,6 +124,9 @@ class SettingsActivity : Activity() {
         spDpi = findViewById(R.id.spDpi)
         spVideoFit = findViewById(R.id.spVideoFit)
         spNightMode = findViewById(R.id.spNightMode)
+        spFps = findViewById(R.id.spFps)
+        tvMediaDelay = findViewById(R.id.tvMediaDelay)
+        sbMediaDelay = findViewById(R.id.sbMediaDelay)
         cbAecNs = findViewById(R.id.cbAecNs)
         cbKeepWarm = findViewById(R.id.cbKeepWarm)
         cbAutoFallback = findViewById(R.id.cbAutoFallback)
@@ -156,6 +162,15 @@ class SettingsActivity : Activity() {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val ms = progress * 100
                 tvDebounce.text = getString(R.string.label_stop_debounce, ms)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        sbMediaDelay.max = 9 // 100 .. 1000 ms step 100ms
+        sbMediaDelay.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                tvMediaDelay.text = getString(R.string.label_media_delay, (progress + 1) * 100)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -268,6 +283,7 @@ class SettingsActivity : Activity() {
         )
         bind(spVideoFit, arrayOf(getString(R.string.video_fit_stretch), getString(R.string.video_fit_aspect)))
         bind(spNightMode, arrayOf(getString(R.string.night_off), getString(R.string.night_on), getString(R.string.night_system)))
+        bind(spFps, arrayOf("30 fps", "60 fps"))
     }
 
     private fun loadValues() {
@@ -282,6 +298,10 @@ class SettingsActivity : Activity() {
         spDpi.setSelection(AudioSettings.DPI_OPTIONS.indexOf(settings.dpi).coerceAtLeast(1))
         spVideoFit.setSelection(settings.videoFit.coerceIn(0, 1))
         spNightMode.setSelection(settings.nightMode.coerceIn(0, 2))
+        spFps.setSelection(if (settings.fps == 60) 1 else 0)
+        val delayProg = ((settings.mediaDelayMs / 100) - 1).coerceIn(0, 9)
+        sbMediaDelay.progress = delayProg
+        tvMediaDelay.text = getString(R.string.label_media_delay, settings.mediaDelayMs)
         cbAecNs.isChecked = settings.aecNs
         cbKeepWarm.isChecked = settings.keepMicWarm
         cbAutoFallback.isChecked = settings.autoFallbackSource
@@ -307,6 +327,8 @@ class SettingsActivity : Activity() {
         settings.dpi = AudioSettings.DPI_OPTIONS[spDpi.selectedItemPosition]
         settings.videoFit = spVideoFit.selectedItemPosition
         settings.nightMode = spNightMode.selectedItemPosition
+        settings.fps = if (spFps.selectedItemPosition == 1) 60 else 30
+        settings.mediaDelayMs = (sbMediaDelay.progress + 1) * 100
         settings.aecNs = cbAecNs.isChecked
         settings.keepMicWarm = cbKeepWarm.isChecked
         settings.autoFallbackSource = cbAutoFallback.isChecked

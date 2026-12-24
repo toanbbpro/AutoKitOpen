@@ -60,6 +60,8 @@
     <string name="night_off">Tắt</string>
     <string name="night_on">Bật</string>
     <string name="night_system">Theo hệ thống</string>
+    <string name="label_fps">Tốc độ khung hình (áp dụng lần kết nối sau)</string>
+    <string name="label_media_delay">Độ trễ đồng bộ media: %1$d ms</string>
     <string name="label_log_file">File log: %1$s</string>
     <string name="log_not_initialized">(chưa khởi tạo)</string>
 
