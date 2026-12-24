@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.toanbb.autokitopen.R
 import com.toanbb.autokitopen.log.FileLogger
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -13,8 +14,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLSocketFactory
 
 object UpdateManager {
     const val TAG = "Update"
@@ -37,7 +41,23 @@ object UpdateManager {
         data class Error(val message: String) : Result()
     }
 
+    private val GITHUB_SSL_HOSTS = setOf(
+        "api.github.com",
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    )
     private val checking = AtomicBoolean(false)
+    @Volatile
+    private var sslFactory: SSLSocketFactory? = null
+
+    private fun githubSslFactory(context: Context): SSLSocketFactory =
+        sslFactory ?: synchronized(this) {
+            sslFactory ?: context.applicationContext.resources
+                .openRawResource(R.raw.github_roots)
+                .use { BundledTrust.sslSocketFactory(it) }
+                .also { sslFactory = it }
+        }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -173,7 +193,7 @@ object UpdateManager {
         val ua = "AutoKitOpen/$local"
         FileLogger.i(TAG, "Checking GitHub latest release (local=$local)")
 
-        val conn = openWithRedirects(API_URL, ua, "application/vnd.github+json")
+        val conn = openWithRedirects(context, API_URL, ua, "application/vnd.github+json")
         val code = conn.responseCode
         if (code != HttpURLConnection.HTTP_OK) {
             conn.disconnect()
@@ -230,7 +250,7 @@ object UpdateManager {
         val partFile = File(dir, "AutoKitOpen-$safeTag.apk.part")
         if (partFile.exists()) partFile.delete()
 
-        val dlConn = openWithRedirects(apkUrl, ua, "*/*")
+        val dlConn = openWithRedirects(context, apkUrl, ua, "*/*")
         val dlCode = dlConn.responseCode
         if (dlCode != HttpURLConnection.HTTP_OK) {
             dlConn.disconnect()
@@ -288,11 +308,20 @@ object UpdateManager {
         return Result.Downloaded(tag, destFile, notes)
     }
 
-    private fun openWithRedirects(startUrl: String, userAgent: String, accept: String): HttpURLConnection {
+    private fun openWithRedirects(
+        context: Context,
+        startUrl: String,
+        userAgent: String,
+        accept: String
+    ): HttpURLConnection {
         var current = startUrl
         for (hop in 0..MAX_REDIRECTS) {
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
+            val url = URL(current)
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                if (this is HttpsURLConnection && url.host.lowercase(Locale.ROOT) in GITHUB_SSL_HOSTS) {
+                    sslSocketFactory = githubSslFactory(context)
+                }
+                instanceFollowRedirects = false
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
@@ -310,7 +339,7 @@ object UpdateManager {
                 if (loc.isNullOrEmpty()) {
                     throw java.io.IOException("Redirect HTTP $code without Location")
                 }
-                current = URL(URL(current), loc).toString()
+                current = URL(url, loc).toString()
                 continue
             }
             return conn
