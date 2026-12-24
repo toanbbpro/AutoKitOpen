@@ -32,6 +32,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     }
 
     private lateinit var surfaceView: SurfaceView
+    private lateinit var statusContainer: View
     private lateinit var statusText: TextView
     private lateinit var btnSettings: TextView
 
@@ -70,6 +71,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         applyImmersiveMode()
 
         surfaceView = findViewById(R.id.videoSurface)
+        statusContainer = findViewById(R.id.statusContainer)
         statusText = findViewById(R.id.statusText)
         btnSettings = findViewById(R.id.btnSettings)
 
@@ -210,9 +212,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     override fun onStateChanged(state: AutoKitService.State, detail: String) {
         runOnUiThread {
             if (state == AutoKitService.State.STREAMING) {
-                statusText.visibility = View.GONE
+                statusContainer.visibility = View.GONE
             } else {
-                statusText.visibility = View.VISIBLE
+                statusContainer.visibility = View.VISIBLE
                 statusText.text = detail
             }
             if (state == AutoKitService.State.SEARCHING || state == AutoKitService.State.DONGLE_CONNECTED) {

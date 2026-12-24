@@ -329,7 +329,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 Notification.Builder(this)
             }
             val notif = builder
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_autokit)
                 .setContentTitle("Đã tải AutoKit Open $version")
                 .setContentText("Chạm để cài đặt bản cập nhật")
                 .setContentIntent(pi)
@@ -556,7 +556,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
             Notification.Builder(this)
         }
         return builder
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_autokit)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setContentIntent(pi)
