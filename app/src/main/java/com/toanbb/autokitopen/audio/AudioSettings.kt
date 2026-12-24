@@ -1,0 +1,133 @@
+package com.toanbb.autokitopen.audio
+
+import android.content.Context
+import android.media.AudioManager
+import android.media.MediaRecorder
+
+class AudioSettings(context: Context) {
+    companion object {
+        private const val PREFS_NAME = "autokit_open_settings"
+
+        const val STREAM_MUSIC = 0
+        const val STREAM_VOICE_CALL = 1
+
+        const val MODE_NORMAL = 0
+        const val MODE_IN_COMMUNICATION = 1
+
+        const val MIC_CAR = 0
+        const val MIC_BOX = 1
+
+        const val WIFI_5G = 0
+        const val WIFI_24G = 1
+
+        const val RES_AUTO = 0
+        const val RES_800X480 = 1
+        const val RES_1024X600 = 2
+        const val RES_1280X720 = 3
+
+        val MIC_SOURCES = intArrayOf(
+            MediaRecorder.AudioSource.MIC,                 // 1 (default)
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION, // 7
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,   // 6
+            MediaRecorder.AudioSource.CAMCORDER,           // 5
+            MediaRecorder.AudioSource.DEFAULT              // 0
+        )
+
+        val MIC_SOURCE_LABELS = arrayOf(
+            "MIC (1) - Mặc định",
+            "VOICE_COMMUNICATION (7)",
+            "VOICE_RECOGNITION (6)",
+            "CAMCORDER (5)",
+            "DEFAULT (0)"
+        )
+
+        fun micSourceName(src: Int): String = when (src) {
+            MediaRecorder.AudioSource.MIC -> "MIC(1)"
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "VOICE_COMMUNICATION(7)"
+            MediaRecorder.AudioSource.VOICE_RECOGNITION -> "VOICE_RECOGNITION(6)"
+            MediaRecorder.AudioSource.CAMCORDER -> "CAMCORDER(5)"
+            MediaRecorder.AudioSource.DEFAULT -> "DEFAULT(0)"
+            else -> "SOURCE($src)"
+        }
+    }
+
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    var micSource: Int
+        get() = prefs.getInt("micSource", MediaRecorder.AudioSource.MIC)
+        set(v) = prefs.edit().putInt("micSource", v).apply()
+
+    var callStream: Int
+        get() = prefs.getInt("callStream", STREAM_MUSIC)
+        set(v) = prefs.edit().putInt("callStream", v).apply()
+
+    var audioMode: Int
+        get() = prefs.getInt("audioMode", MODE_NORMAL)
+        set(v) = prefs.edit().putInt("audioMode", v).apply()
+
+    var aecNs: Boolean
+        get() = prefs.getBoolean("aecNs", false)
+        set(v) = prefs.edit().putBoolean("aecNs", v).apply()
+
+    var micGain: Float
+        get() = prefs.getFloat("micGain", 1.5f).coerceIn(1.0f, 4.0f)
+        set(v) = prefs.edit().putFloat("micGain", v.coerceIn(1.0f, 4.0f)).apply()
+
+    var keepMicWarm: Boolean
+        get() = prefs.getBoolean("keepMicWarm", true)
+        set(v) = prefs.edit().putBoolean("keepMicWarm", v).apply()
+
+    var autoFallbackSource: Boolean
+        get() = prefs.getBoolean("autoFallbackSource", true)
+        set(v) = prefs.edit().putBoolean("autoFallbackSource", v).apply()
+
+    var micFrameMs: Int
+        get() = if (prefs.getInt("micFrameMs", 20) == 40) 40 else 20
+        set(v) = prefs.edit().putInt("micFrameMs", if (v == 40) 40 else 20).apply()
+
+    var stopDebounceMs: Int
+        get() = prefs.getInt("stopDebounceMs", 1500).coerceIn(0, 10000)
+        set(v) = prefs.edit().putInt("stopDebounceMs", v.coerceIn(0, 10000)).apply()
+
+    var micType: Int
+        get() = prefs.getInt("micType", MIC_CAR)
+        set(v) = prefs.edit().putInt("micType", v).apply()
+
+    var wifiBand: Int
+        get() = prefs.getInt("wifiBand", WIFI_5G)
+        set(v) = prefs.edit().putInt("wifiBand", v).apply()
+
+    var resolution: Int
+        get() = prefs.getInt("resolution", RES_AUTO)
+        set(v) = prefs.edit().putInt("resolution", v).apply()
+
+    var fps: Int
+        get() = prefs.getInt("fps", 30)
+        set(v) = prefs.edit().putInt("fps", v).apply()
+
+    fun resolveAndroidCallStream(): Int =
+        if (callStream == STREAM_VOICE_CALL) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+
+    fun resolveSize(viewWidth: Int, viewHeight: Int): Pair<Int, Int> = when (resolution) {
+        RES_800X480 -> 800 to 480
+        RES_1024X600 -> 1024 to 600
+        RES_1280X720 -> 1280 to 720
+        else -> {
+            val w = if (viewWidth > 0) viewWidth else 800
+            val h = if (viewHeight > 0) viewHeight else 480
+            // Keep even dimensions for H.264 encoders
+            (w and 1.inv()) to (h and 1.inv())
+        }
+    }
+
+    fun summary(): String =
+        "micSource=${micSourceName(micSource)}, " +
+            "callStream=${if (callStream == STREAM_VOICE_CALL) "VOICE_CALL" else "MUSIC"}, " +
+            "audioMode=${if (audioMode == MODE_IN_COMMUNICATION) "IN_COMM" else "NORMAL"}, " +
+            "aecNs=$aecNs, gain=${String.format(java.util.Locale.US, "%.2f", micGain)}, " +
+            "keepWarm=$keepMicWarm, autoFallback=$autoFallbackSource, " +
+            "frameMs=$micFrameMs, debounceMs=$stopDebounceMs, " +
+            "micType=${if (micType == MIC_BOX) "box" else "car"}, " +
+            "wifi=${if (wifiBand == WIFI_24G) "2.4G" else "5G"}, " +
+            "res=$resolution, fps=$fps"
+}

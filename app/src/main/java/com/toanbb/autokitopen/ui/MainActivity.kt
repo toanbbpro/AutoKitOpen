@@ -1,0 +1,191 @@
+package com.toanbb.autokitopen.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.WindowManager
+import android.widget.TextView
+import com.toanbb.autokitopen.R
+import com.toanbb.autokitopen.service.AutoKitService
+import com.toanbb.autokitopen.usb.Protocol
+
+class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallback {
+    companion object {
+        private const val REQ_PERMISSIONS = 100
+    }
+
+    private lateinit var surfaceView: SurfaceView
+    private lateinit var statusText: TextView
+    private lateinit var btnSettings: TextView
+
+    private var service: AutoKitService? = null
+    private var bound = false
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val svc = (binder as? AutoKitService.LocalBinder)?.getService() ?: return
+            service = svc
+            bound = true
+            svc.setUiCallback(this@MainActivity)
+            if (surfaceView.width > 0 && surfaceView.height > 0) {
+                svc.setViewSize(surfaceView.width, surfaceView.height)
+            }
+            val holder = surfaceView.holder
+            if (holder.surface != null && holder.surface.isValid) {
+                svc.setSurface(holder.surface)
+            }
+            svc.triggerScan()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+            bound = false
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(R.layout.activity_main)
+        applyImmersiveMode()
+
+        surfaceView = findViewById(R.id.videoSurface)
+        statusText = findViewById(R.id.statusText)
+        btnSettings = findViewById(R.id.btnSettings)
+
+        surfaceView.holder.addCallback(this)
+        surfaceView.setOnTouchListener { v, event ->
+            handleSurfaceTouch(v, event)
+        }
+
+        btnSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        requestNeededPermissions()
+        startAndBindService()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        service?.triggerScan()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveMode()
+        service?.triggerScan()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveMode()
+    }
+
+    override fun onDestroy() {
+        if (bound) {
+            service?.setUiCallback(null)
+            service?.setSurface(null)
+            unbindService(connection)
+            bound = false
+        }
+        super.onDestroy()
+    }
+
+    private fun startAndBindService() {
+        val intent = Intent(this, AutoKitService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        bindService(intent, connection, Context.BIND_AUTO_CREATE)
+    }
+
+    private fun requestNeededPermissions() {
+        if (Build.VERSION.SDK_INT < 23) return
+        val needed = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT <= 28 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) {
+            requestPermissions(needed.toTypedArray(), REQ_PERMISSIONS)
+        }
+    }
+
+    private fun handleSurfaceTouch(v: View, event: MotionEvent): Boolean {
+        val w = v.width
+        val h = v.height
+        if (w <= 0 || h <= 0) return false
+        val action = when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> Protocol.TOUCH_DOWN
+            MotionEvent.ACTION_MOVE -> Protocol.TOUCH_MOVE
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Protocol.TOUCH_UP
+            else -> return true
+        }
+        val xNorm = ((event.x / w) * 10000.0f).toInt().coerceIn(0, 10000)
+        val yNorm = ((event.y / h) * 10000.0f).toInt().coerceIn(0, 10000)
+        service?.sendTouch(action, xNorm, yNorm)
+        return true
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        service?.setSurface(holder.surface)
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        service?.setViewSize(width, height)
+        service?.setSurface(holder.surface)
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        service?.setSurface(null)
+    }
+
+    override fun onStateChanged(state: AutoKitService.State, detail: String) {
+        runOnUiThread {
+            if (state == AutoKitService.State.STREAMING) {
+                statusText.visibility = View.GONE
+            } else {
+                statusText.visibility = View.VISIBLE
+                statusText.text = detail
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveMode() {
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            )
+    }
+}

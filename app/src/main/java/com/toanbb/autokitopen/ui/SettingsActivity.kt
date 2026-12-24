@@ -1,0 +1,330 @@
+package com.toanbb.autokitopen.ui
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.ProgressBar
+import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import com.toanbb.autokitopen.R
+import com.toanbb.autokitopen.audio.AudioSettings
+import com.toanbb.autokitopen.audio.Resampler
+import com.toanbb.autokitopen.log.FileLogger
+import com.toanbb.autokitopen.service.AutoKitService
+import java.io.ByteArrayOutputStream
+import java.util.Locale
+
+class SettingsActivity : Activity() {
+    private lateinit var settings: AudioSettings
+    private val handler = Handler(Looper.getMainLooper())
+
+    private lateinit var spMicSource: Spinner
+    private lateinit var spCallStream: Spinner
+    private lateinit var spAudioMode: Spinner
+    private lateinit var spMicType: Spinner
+    private lateinit var spWifiBand: Spinner
+    private lateinit var spFrameMs: Spinner
+    private lateinit var spResolution: Spinner
+    private lateinit var cbAecNs: CheckBox
+    private lateinit var cbKeepWarm: CheckBox
+    private lateinit var cbAutoFallback: CheckBox
+    private lateinit var sbGain: SeekBar
+    private lateinit var tvGain: TextView
+    private lateinit var sbDebounce: SeekBar
+    private lateinit var tvDebounce: TextView
+    private lateinit var vuMeter: ProgressBar
+    private lateinit var tvVuDb: TextView
+    private lateinit var tvLogPath: TextView
+    private lateinit var btnLoopback: Button
+    private lateinit var btnApply: Button
+    private lateinit var btnClose: Button
+
+    private var service: AutoKitService? = null
+    private var bound = false
+    @Volatile
+    private var loopbackRunning = false
+    @Volatile
+    private var loopbackLevel = 0
+    @Volatile
+    private var loopbackDb = -96.0f
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            service = (binder as? AutoKitService.LocalBinder)?.getService()
+            bound = true
+            updateLoopbackEnabled()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+            bound = false
+            updateLoopbackEnabled()
+        }
+    }
+
+    private val vuRunnable = object : Runnable {
+        override fun run() {
+            val svc = service
+            if (loopbackRunning) {
+                vuMeter.progress = loopbackLevel
+                tvVuDb.text = String.format(Locale.US, "Test loopback: %.1f dBFS", loopbackDb)
+            } else if (svc != null && svc.isMicCaptureActive()) {
+                vuMeter.progress = svc.getMicLevelPercent()
+                tvVuDb.text = String.format(Locale.US, "Mic session: %.1f dBFS", svc.getMicLevelDb())
+            } else {
+                vuMeter.progress = 0
+                tvVuDb.text = "Mic đang chờ (bấm Test mic 3s để thử)"
+            }
+            updateLoopbackEnabled()
+            handler.postDelayed(this, 100L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_settings)
+        settings = AudioSettings(this)
+
+        spMicSource = findViewById(R.id.spMicSource)
+        spCallStream = findViewById(R.id.spCallStream)
+        spAudioMode = findViewById(R.id.spAudioMode)
+        spMicType = findViewById(R.id.spMicType)
+        spWifiBand = findViewById(R.id.spWifiBand)
+        spFrameMs = findViewById(R.id.spFrameMs)
+        spResolution = findViewById(R.id.spResolution)
+        cbAecNs = findViewById(R.id.cbAecNs)
+        cbKeepWarm = findViewById(R.id.cbKeepWarm)
+        cbAutoFallback = findViewById(R.id.cbAutoFallback)
+        sbGain = findViewById(R.id.sbGain)
+        tvGain = findViewById(R.id.tvGain)
+        sbDebounce = findViewById(R.id.sbDebounce)
+        tvDebounce = findViewById(R.id.tvDebounce)
+        vuMeter = findViewById(R.id.vuMeter)
+        tvVuDb = findViewById(R.id.tvVuDb)
+        tvLogPath = findViewById(R.id.tvLogPath)
+        btnLoopback = findViewById(R.id.btnLoopback)
+        btnApply = findViewById(R.id.btnApply)
+        btnClose = findViewById(R.id.btnClose)
+
+        setupSpinners()
+        loadValues()
+
+        sbGain.max = 30 // 1.0 .. 4.0 step 0.1
+        sbGain.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val g = 1.0f + progress / 10.0f
+                tvGain.text = String.format(Locale.US, "Độ lợi mic (Gain): %.1fx", g)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        sbDebounce.max = 50 // 0 .. 5000 ms step 100ms
+        sbDebounce.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val ms = progress * 100
+                tvDebounce.text = "Giữ mic sau khi ngắt cuộc gọi: ${ms} ms"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        tvLogPath.text = "File log: ${FileLogger.currentLogPath()}"
+
+        btnLoopback.setOnClickListener { runLoopbackTest() }
+        btnApply.setOnClickListener {
+            saveValues()
+            service?.applyAudioSettings()
+            Toast.makeText(this, "Đã lưu và áp dụng cài đặt âm thanh", Toast.LENGTH_SHORT).show()
+        }
+        btnClose.setOnClickListener { finish() }
+
+        bindService(Intent(this, AutoKitService::class.java), connection, Context.BIND_AUTO_CREATE)
+        handler.post(vuRunnable)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(vuRunnable)
+        loopbackRunning = false
+        if (bound) {
+            unbindService(connection)
+            bound = false
+        }
+        super.onDestroy()
+    }
+
+    private fun setupSpinners() {
+        fun bind(sp: Spinner, items: Array<String>) {
+            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items)
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            sp.adapter = adapter
+        }
+        bind(spMicSource, AudioSettings.MIC_SOURCE_LABELS)
+        bind(spCallStream, arrayOf("STREAM_MUSIC (khuyên dùng)", "STREAM_VOICE_CALL"))
+        bind(spAudioMode, arrayOf("NORMAL - không đổi mode (khuyên dùng)", "MODE_IN_COMMUNICATION"))
+        bind(spMicType, arrayOf("Mic của xe (car)", "Mic của dongle (box)"))
+        bind(spWifiBand, arrayOf("5 GHz", "2.4 GHz"))
+        bind(spFrameMs, arrayOf("20 ms", "40 ms"))
+        bind(spResolution, arrayOf("Tự động theo màn hình", "800x480", "1024x600", "1280x720"))
+    }
+
+    private fun loadValues() {
+        val srcIdx = AudioSettings.MIC_SOURCES.indexOf(settings.micSource).coerceAtLeast(0)
+        spMicSource.setSelection(srcIdx)
+        spCallStream.setSelection(settings.callStream)
+        spAudioMode.setSelection(settings.audioMode)
+        spMicType.setSelection(settings.micType)
+        spWifiBand.setSelection(settings.wifiBand)
+        spFrameMs.setSelection(if (settings.micFrameMs == 40) 1 else 0)
+        spResolution.setSelection(settings.resolution.coerceIn(0, 3))
+        cbAecNs.isChecked = settings.aecNs
+        cbKeepWarm.isChecked = settings.keepMicWarm
+        cbAutoFallback.isChecked = settings.autoFallbackSource
+
+        val gainProg = ((settings.micGain - 1.0f) * 10.0f).toInt().coerceIn(0, 30)
+        sbGain.progress = gainProg
+        tvGain.text = String.format(Locale.US, "Độ lợi mic (Gain): %.1fx", settings.micGain)
+
+        val debProg = (settings.stopDebounceMs / 100).coerceIn(0, 50)
+        sbDebounce.progress = debProg
+        tvDebounce.text = "Giữ mic sau khi ngắt cuộc gọi: ${settings.stopDebounceMs} ms"
+    }
+
+    private fun saveValues() {
+        settings.micSource = AudioSettings.MIC_SOURCES[spMicSource.selectedItemPosition]
+        settings.callStream = spCallStream.selectedItemPosition
+        settings.audioMode = spAudioMode.selectedItemPosition
+        settings.micType = spMicType.selectedItemPosition
+        settings.wifiBand = spWifiBand.selectedItemPosition
+        settings.micFrameMs = if (spFrameMs.selectedItemPosition == 1) 40 else 20
+        settings.resolution = spResolution.selectedItemPosition
+        settings.aecNs = cbAecNs.isChecked
+        settings.keepMicWarm = cbKeepWarm.isChecked
+        settings.autoFallbackSource = cbAutoFallback.isChecked
+        settings.micGain = 1.0f + sbGain.progress / 10.0f
+        settings.stopDebounceMs = sbDebounce.progress * 100
+    }
+
+    private fun updateLoopbackEnabled() {
+        val micBusy = service?.isMicCaptureActive() == true
+        btnLoopback.isEnabled = !micBusy && !loopbackRunning
+        btnLoopback.text = when {
+            loopbackRunning -> "Đang test mic 3s..."
+            micBusy -> "Test mic 3s (tắt khi đang kết nối ĐT)"
+            else -> "Test mic 3s (loopback)"
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun runLoopbackTest() {
+        if (loopbackRunning || service?.isMicCaptureActive() == true) return
+        saveValues()
+        loopbackRunning = true
+        updateLoopbackEnabled()
+
+        val source = settings.micSource
+        val gain = settings.micGain
+        val useAecNs = settings.aecNs
+
+        Thread({
+            var rec: AudioRecord? = null
+            var aec: AcousticEchoCanceler? = null
+            var ns: NoiseSuppressor? = null
+            var track: AudioTrack? = null
+            try {
+                val rate = 16000
+                val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                    .coerceAtLeast(3200)
+                rec = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2)
+                if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                    runOnUiThread {
+                        Toast.makeText(this, "Không mở được mic (${AudioSettings.micSourceName(source)})", Toast.LENGTH_LONG).show()
+                    }
+                    FileLogger.w("Loopback", "AudioRecord init failed src=${AudioSettings.micSourceName(source)}")
+                    return@Thread
+                }
+                if (useAecNs) {
+                    if (AcousticEchoCanceler.isAvailable()) {
+                        aec = AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
+                    }
+                    if (NoiseSuppressor.isAvailable()) {
+                        ns = NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+                    }
+                }
+                rec.startRecording()
+                FileLogger.i("Loopback", "Recording 3s src=${AudioSettings.micSourceName(source)} gain=$gain")
+
+                val baos = ByteArrayOutputStream()
+                val buf = ShortArray(320)
+                val endAt = System.currentTimeMillis() + 3000L
+                while (loopbackRunning && System.currentTimeMillis() < endAt) {
+                    val n = rec.read(buf, 0, buf.size)
+                    if (n > 0) {
+                        Resampler.applyGain(buf, gain, n)
+                        val db = Resampler.rmsDbfs(buf, n)
+                        loopbackDb = db
+                        loopbackLevel = (((db + 60.0f) / 60.0f) * 100.0f).toInt().coerceIn(0, 100)
+                        baos.write(Resampler.shortsToLittleEndianBytes(buf, 0, n))
+                    }
+                }
+                rec.stop()
+
+                val pcm = baos.toByteArray()
+                if (pcm.isNotEmpty() && loopbackRunning) {
+                    val outMin = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                        .coerceAtLeast(3200)
+                    @Suppress("DEPRECATION")
+                    track = AudioTrack(
+                        AudioManager.STREAM_MUSIC,
+                        rate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(outMin * 2, pcm.size.coerceAtMost(64000)),
+                        AudioTrack.MODE_STREAM
+                    )
+                    track.play()
+                    var off = 0
+                    while (off < pcm.size && loopbackRunning) {
+                        val chunk = minOf(3200, pcm.size - off)
+                        track.write(pcm, off, chunk)
+                        off += chunk
+                    }
+                    Thread.sleep(250L)
+                }
+            } catch (t: Throwable) {
+                FileLogger.e("Loopback", "Error", t)
+                runOnUiThread {
+                    Toast.makeText(this, "Lỗi test mic: ${t.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                try { aec?.release() } catch (_: Throwable) {}
+                try { ns?.release() } catch (_: Throwable) {}
+                try { rec?.stop() } catch (_: Throwable) {}
+                try { rec?.release() } catch (_: Throwable) {}
+                try { track?.stop() } catch (_: Throwable) {}
+                try { track?.release() } catch (_: Throwable) {}
+                loopbackRunning = false
+                loopbackLevel = 0
+                runOnUiThread { updateLoopbackEnabled() }
+            }
+        }, "MicLoopback").start()
+    }
+}

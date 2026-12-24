@@ -1,0 +1,1 @@
+# AutoKit Open ProGuard rules

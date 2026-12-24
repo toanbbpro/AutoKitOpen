@@ -1,0 +1,106 @@
+package com.toanbb.autokitopen
+
+import com.toanbb.autokitopen.usb.Protocol
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class ProtocolTest {
+
+    @Test
+    fun headerRoundTripAndTypeCheck() {
+        val pkt = Protocol.encode(Protocol.MSG_COMMAND, byteArrayOf(1, 2, 3, 4))
+        assertEquals(20, pkt.size)
+        val hdr = Protocol.parseHeader(pkt)
+        assertNotNull(hdr)
+        assertEquals(4, hdr!!.length)
+        assertEquals(Protocol.MSG_COMMAND, hdr.type)
+
+        // Corrupt typeCheck
+        val bad = pkt.copyOf()
+        bad[12] = (bad[12].toInt() xor 0xFF).toByte()
+        assertNull(Protocol.parseHeader(bad))
+
+        // Corrupt magic
+        val badMagic = pkt.copyOf()
+        badMagic[0] = 0x00
+        assertNull(Protocol.parseHeader(badMagic))
+    }
+
+    @Test
+    fun openMessageByteLayout() {
+        val pkt = Protocol.buildOpen(width = 1024, height = 600, fps = 30, format = 5, packetMax = 49152, iBoxVersion = 2, phoneWorkMode = 2)
+        val hdr = Protocol.parseHeader(pkt)!!
+        assertEquals(Protocol.MSG_OPEN, hdr.type)
+        assertEquals(28, hdr.length)
+        val buf = ByteBuffer.wrap(pkt, 16, 28).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(1024, buf.int)
+        assertEquals(600, buf.int)
+        assertEquals(30, buf.int)
+        assertEquals(5, buf.int)
+        assertEquals(49152, buf.int)
+        assertEquals(2, buf.int)
+        assertEquals(2, buf.int)
+    }
+
+    @Test
+    fun sendFileNumberByteLayout() {
+        val pkt = Protocol.buildSendNumber(160, Protocol.FILE_DPI)
+        val hdr = Protocol.parseHeader(pkt)!!
+        assertEquals(Protocol.MSG_SEND_FILE, hdr.type)
+        val buf = ByteBuffer.wrap(pkt, 16, hdr.length).order(ByteOrder.LITTLE_ENDIAN)
+        val nameLen = buf.int
+        val nameBytes = ByteArray(nameLen)
+        buf.get(nameBytes)
+        assertEquals(Protocol.FILE_DPI + "\u0000", String(nameBytes, Charsets.US_ASCII))
+        val contentLen = buf.int
+        assertEquals(4, contentLen)
+        assertEquals(160, buf.int)
+    }
+
+    @Test
+    fun micAudioPayloadHeader() {
+        val pcm = byteArrayOf(0x11, 0x22, 0x33, 0x44)
+        val pkt = Protocol.buildMicAudio(pcm)
+        val hdr = Protocol.parseHeader(pkt)!!
+        assertEquals(Protocol.MSG_AUDIO_DATA, hdr.type)
+        assertEquals(16, hdr.length)
+        val expectedPrefix = byteArrayOf(
+            0x05, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00,
+            0x03, 0x00, 0x00, 0x00
+        )
+        assertArrayEquals(expectedPrefix, pkt.copyOfRange(16, 28))
+        assertArrayEquals(pcm, pkt.copyOfRange(28, 32))
+    }
+
+    @Test
+    fun parseAudioVariants() {
+        // Command (13 bytes payload)
+        val cmdPayload = ByteBuffer.allocate(13).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(5).putFloat(1.0f).putInt(2).put(Protocol.AUDIO_CMD_PHONECALL_START.toByte()).array()
+        val cmd = Protocol.parseAudio(cmdPayload)
+        assertTrue(cmd is Protocol.AudioPacket.Command)
+        assertEquals(Protocol.AUDIO_CMD_PHONECALL_START, (cmd as Protocol.AudioPacket.Command).command)
+
+        // Volume (16 bytes payload)
+        val volPayload = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(4).putFloat(0.5f).putInt(1).putFloat(0.25f).array()
+        val vol = Protocol.parseAudio(volPayload)
+        assertTrue(vol is Protocol.AudioPacket.Volume)
+        assertEquals(0.25f, (vol as Protocol.AudioPacket.Volume).duration, 0.0001f)
+
+        // PCM (>16 bytes)
+        val pcmBytes = ByteArray(640) { it.toByte() }
+        val pcmPayload = ByteBuffer.allocate(12 + pcmBytes.size).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(5).putFloat(1.0f).putInt(2).put(pcmBytes).array()
+        val pcm = Protocol.parseAudio(pcmPayload)
+        assertTrue(pcm is Protocol.AudioPacket.Pcm)
+        assertArrayEquals(pcmBytes, (pcm as Protocol.AudioPacket.Pcm).data)
+    }
+}

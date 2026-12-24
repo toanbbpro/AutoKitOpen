@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121417">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="AutoKit Open - Âm thanh &amp; Chẩn đoán Mic"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:id="@+id/tvVuDb"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Mic đang chờ..."
+            android:textColor="#A0D8FF"
+            android:textSize="14sp" />
+
+        <ProgressBar
+            android:id="@+id/vuMeter"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="18dp"
+            android:max="100"
+            android:progress="0"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="10dp" />
+
+        <Button
+            android:id="@+id/btnLoopback"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Test mic 3s (loopback)"
+            android:layout_marginBottom="16dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Nguồn thu micro (AudioSource)"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spMicSource"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Kênh phát âm thanh cuộc gọi (Call Stream)"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spCallStream"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Chế độ AudioManager khi đang gọi"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spAudioMode"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:id="@+id/tvGain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Độ lợi mic (Gain): 1.5x"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <SeekBar
+            android:id="@+id/sbGain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:id="@+id/tvDebounce"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Giữ mic sau khi ngắt cuộc gọi: 1500 ms"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <SeekBar
+            android:id="@+id/sbDebounce"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp" />
+
+        <CheckBox
+            android:id="@+id/cbKeepWarm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Giữ micro luôn mở sẵn (keepMicWarm)"
+            android:textColor="#FFFFFF" />
+
+        <CheckBox
+            android:id="@+id/cbAutoFallback"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Tự đổi AudioSource nếu mic bị im lặng"
+            android:textColor="#FFFFFF" />
+
+        <CheckBox
+            android:id="@+id/cbAecNs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Bật khử vọng / lọc ồn phần cứng (AEC/NS)"
+            android:textColor="#FFFFFF"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Loại micro (áp dụng ngay cho dongle)"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spMicType"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Độ dài gói mic"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spFrameMs"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Băng tần Wi-Fi dongle (áp dụng lần kết nối sau)"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spWifiBand"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Độ phân giải video (áp dụng lần kết nối sau)"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spResolution"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:id="@+id/tvLogPath"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="File log: -"
+            android:textColor="#9AA4AE"
+            android:textSize="12sp"
+            android:layout_marginBottom="14dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button
+                android:id="@+id/btnApply"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Áp dụng"
+                android:layout_marginEnd="8dp" />
+            <Button
+                android:id="@+id/btnClose"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Đóng" />
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>
