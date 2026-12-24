@@ -109,5 +109,6 @@
     <!-- Actions -->
     <string name="btn_apply">Apply</string>
     <string name="btn_close">Close</string>
+    <string name="btn_exit">Exit app completely</string>
     <string name="toast_settings_applied">Audio settings saved and applied</string>
 </resources>

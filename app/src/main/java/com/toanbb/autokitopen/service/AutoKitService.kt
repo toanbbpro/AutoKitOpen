@@ -189,6 +189,12 @@ class AutoKitService : Service(), UsbDongle.Listener {
         audioPlayer.stopSession()
         h264Decoder.stop()
         usbDongle.unregister()
+        try {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+        } catch (_: Throwable) {
+        }
         super.onDestroy()
     }
 
@@ -270,6 +276,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> Protocol.CMD_PLAY_OR_PAUSE
             KeyEvent.KEYCODE_MEDIA_NEXT -> Protocol.CMD_NEXT
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Protocol.CMD_PREV
+            KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_SEARCH -> Protocol.CMD_SIRI
             else -> null
         }
         if (cmd == null) return false

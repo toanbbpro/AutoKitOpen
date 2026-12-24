@@ -109,5 +109,6 @@
     <!-- Actions -->
     <string name="btn_apply">Áp dụng</string>
     <string name="btn_close">Đóng</string>
+    <string name="btn_exit">Thoát hẳn ứng dụng</string>
     <string name="toast_settings_applied">Đã lưu và áp dụng cài đặt âm thanh</string>
 </resources>

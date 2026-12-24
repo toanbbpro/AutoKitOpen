@@ -73,6 +73,7 @@ class SettingsActivity : Activity() {
     private lateinit var btnLoopback: Button
     private lateinit var btnApply: Button
     private lateinit var btnClose: Button
+    private lateinit var btnExit: Button
 
     private var service: AutoKitService? = null
     private var bound = false
@@ -155,6 +156,7 @@ class SettingsActivity : Activity() {
         btnLoopback = findViewById(R.id.btnLoopback)
         btnApply = findViewById(R.id.btnApply)
         btnClose = findViewById(R.id.btnClose)
+        btnExit = findViewById(R.id.btnExit)
 
         setupSpinners()
         loadValues()
@@ -252,6 +254,10 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, R.string.toast_settings_applied, Toast.LENGTH_SHORT).show()
         }
         btnClose.setOnClickListener { finish() }
+        btnExit.setOnClickListener {
+            stopService(Intent(this, AutoKitService::class.java))
+            finishAffinity()
+        }
 
         bindService(Intent(this, AutoKitService::class.java), connection, Context.BIND_AUTO_CREATE)
         handler.post(vuRunnable)
