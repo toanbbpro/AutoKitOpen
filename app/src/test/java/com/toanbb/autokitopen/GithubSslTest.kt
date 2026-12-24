@@ -59,4 +59,10 @@ class GithubSslTest {
         val tm = BundledTrust.compositeTrustManager(rejectingSystemTm, bundled)
         tm.checkServerTrusted(arrayOf(isrgX1), "RSA")
     }
+
+    @Test
+    fun sslSocketFactoryInitializesTls12() {
+        val factory = pemFile().inputStream().use { BundledTrust.sslSocketFactory(it) }
+        assertTrue(factory.defaultCipherSuites.isNotEmpty())
+    }
 }

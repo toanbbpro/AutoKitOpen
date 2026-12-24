@@ -57,7 +57,7 @@ object BundledTrust {
 
     fun sslSocketFactory(pem: InputStream): SSLSocketFactory {
         val tm = compositeTrustManager(systemTrustManager(), loadCerts(pem))
-        return SSLContext.getInstance("TLS").apply {
+        return SSLContext.getInstance("TLSv1.2").apply {
             init(null, arrayOf(tm), null)
         }.socketFactory
     }
