@@ -20,6 +20,9 @@ internal fun duckFactorFor(focusChange: Int): Float? = when (focusChange) {
     else -> null
 }
 
+internal fun trackGain(isVoice: Boolean, mediaPct: Int, voicePct: Int, duck: Float): Float =
+    (if (isVoice) voicePct / 100f else mediaPct / 100f * duck).coerceIn(0f, 1f)
+
 class AudioPlayer(
     context: Context,
     private val settings: AudioSettings
@@ -100,17 +103,21 @@ class AudioPlayer(
                 AudioManager.STREAM_MUSIC
             }
             PcmTrack(key, fmt.sampleRate, fmt.channels, stream, isVoice).also {
-                it.setGain(if (isVoice) 1f else mediaDuck)
+                it.setGain(trackGain(isVoice, settings.mediaVolume, settings.voiceVolume, mediaDuck))
                 it.start()
             }
         }
         track.enqueue(data)
     }
 
+    fun applyVolumes() = applyGains()
+
     private fun applyGains() {
         val duck = mediaDuck
+        val mediaVol = settings.mediaVolume
+        val voiceVol = settings.voiceVolume
         for (t in tracks.values) {
-            t.setGain(if (t.isVoice) 1f else duck)
+            t.setGain(trackGain(t.isVoice, mediaVol, voiceVol, duck))
         }
     }
 

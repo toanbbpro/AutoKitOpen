@@ -62,6 +62,8 @@
     <string name="night_system">Theo hệ thống</string>
     <string name="label_fps">Tốc độ khung hình (áp dụng lần kết nối sau)</string>
     <string name="label_media_delay">Độ trễ đồng bộ media: %1$d ms</string>
+    <string name="label_media_volume">Âm lượng nhạc/media: %1$d%%</string>
+    <string name="label_voice_volume">Âm lượng gọi/dẫn đường (kênh voice): %1$d%%</string>
     <string name="label_log_file">File log: %1$s</string>
     <string name="log_not_initialized">(chưa khởi tạo)</string>
 

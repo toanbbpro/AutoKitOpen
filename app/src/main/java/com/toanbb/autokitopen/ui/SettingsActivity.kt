@@ -51,6 +51,10 @@ class SettingsActivity : Activity() {
     private lateinit var spFps: Spinner
     private lateinit var tvMediaDelay: TextView
     private lateinit var sbMediaDelay: SeekBar
+    private lateinit var tvMediaVol: TextView
+    private lateinit var sbMediaVol: SeekBar
+    private lateinit var tvVoiceVol: TextView
+    private lateinit var sbVoiceVol: SeekBar
     private lateinit var cbAecNs: CheckBox
     private lateinit var cbKeepWarm: CheckBox
     private lateinit var cbAutoFallback: CheckBox
@@ -127,6 +131,10 @@ class SettingsActivity : Activity() {
         spFps = findViewById(R.id.spFps)
         tvMediaDelay = findViewById(R.id.tvMediaDelay)
         sbMediaDelay = findViewById(R.id.sbMediaDelay)
+        tvMediaVol = findViewById(R.id.tvMediaVol)
+        sbMediaVol = findViewById(R.id.sbMediaVol)
+        tvVoiceVol = findViewById(R.id.tvVoiceVol)
+        sbVoiceVol = findViewById(R.id.sbVoiceVol)
         cbAecNs = findViewById(R.id.cbAecNs)
         cbKeepWarm = findViewById(R.id.cbKeepWarm)
         cbAutoFallback = findViewById(R.id.cbAutoFallback)
@@ -171,6 +179,24 @@ class SettingsActivity : Activity() {
         sbMediaDelay.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 tvMediaDelay.text = getString(R.string.label_media_delay, (progress + 1) * 100)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        sbMediaVol.max = 20 // 0 .. 100% step 5%
+        sbMediaVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                tvMediaVol.text = getString(R.string.label_media_volume, progress * 5)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        sbVoiceVol.max = 20 // 0 .. 100% step 5%
+        sbVoiceVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                tvVoiceVol.text = getString(R.string.label_voice_volume, progress * 5)
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -302,6 +328,10 @@ class SettingsActivity : Activity() {
         val delayProg = ((settings.mediaDelayMs / 100) - 1).coerceIn(0, 9)
         sbMediaDelay.progress = delayProg
         tvMediaDelay.text = getString(R.string.label_media_delay, settings.mediaDelayMs)
+        sbMediaVol.progress = (settings.mediaVolume / 5).coerceIn(0, 20)
+        tvMediaVol.text = getString(R.string.label_media_volume, settings.mediaVolume)
+        sbVoiceVol.progress = (settings.voiceVolume / 5).coerceIn(0, 20)
+        tvVoiceVol.text = getString(R.string.label_voice_volume, settings.voiceVolume)
         cbAecNs.isChecked = settings.aecNs
         cbKeepWarm.isChecked = settings.keepMicWarm
         cbAutoFallback.isChecked = settings.autoFallbackSource
@@ -329,6 +359,8 @@ class SettingsActivity : Activity() {
         settings.nightMode = spNightMode.selectedItemPosition
         settings.fps = if (spFps.selectedItemPosition == 1) 60 else 30
         settings.mediaDelayMs = (sbMediaDelay.progress + 1) * 100
+        settings.mediaVolume = sbMediaVol.progress * 5
+        settings.voiceVolume = sbVoiceVol.progress * 5
         settings.aecNs = cbAecNs.isChecked
         settings.keepMicWarm = cbKeepWarm.isChecked
         settings.autoFallbackSource = cbAutoFallback.isChecked

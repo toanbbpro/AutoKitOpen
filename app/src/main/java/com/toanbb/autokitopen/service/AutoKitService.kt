@@ -296,6 +296,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     fun applyAudioSettings() {
         FileLogger.i(TAG, "Applying new settings: ${settings.summary()}")
         micGate.setStopDebounceMs(settings.stopDebounceMs.toLong())
+        audioPlayer.applyVolumes()
         audioPlayer.restartTracks()
         micCapture.restart()
         if (usbDongle.isConnected()) {
