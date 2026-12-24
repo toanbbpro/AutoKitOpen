@@ -53,6 +53,9 @@ object Protocol {
     const val CMD_WIFI_24G = 24
     const val CMD_WIFI_5G = 25
     const val CMD_HOME = 200
+    const val CMD_PLAY_OR_PAUSE = 203
+    const val CMD_NEXT = 204
+    const val CMD_PREV = 205
     const val CMD_ACCEPT_PHONE = 300
     const val CMD_REJECT_PHONE = 301
     const val CMD_WIFI_ENABLE = 1000
@@ -190,6 +193,9 @@ object Protocol {
         CMD_WIFI_24G -> "wifi24g"
         CMD_WIFI_5G -> "wifi5g"
         CMD_HOME -> "home"
+        CMD_PLAY_OR_PAUSE -> "playOrPause"
+        CMD_NEXT -> "next"
+        CMD_PREV -> "prev"
         CMD_ACCEPT_PHONE -> "acceptPhone"
         CMD_REJECT_PHONE -> "rejectPhone"
         CMD_WIFI_ENABLE -> "wifiEnable"

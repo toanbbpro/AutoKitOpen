@@ -11,13 +11,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import android.widget.Toast
 import com.toanbb.autokitopen.R
+import com.toanbb.autokitopen.log.FileLogger
 import com.toanbb.autokitopen.service.AutoKitService
 import com.toanbb.autokitopen.usb.Protocol
 
@@ -88,12 +91,43 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     override fun onResume() {
         super.onResume()
         applyImmersiveMode()
+        FileLogger.tryUpgradeToPublic(applicationContext)
         service?.triggerScan()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) applyImmersiveMode()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_PERMISSIONS) return
+        val writeIdx = permissions.indexOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        if (writeIdx >= 0) {
+            if (grantResults.getOrNull(writeIdx) == PackageManager.PERMISSION_GRANTED) {
+                FileLogger.tryUpgradeToPublic(applicationContext)
+            } else {
+                Toast.makeText(this, "Cần quyền Bộ nhớ để ghi log ra Download", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val svc = service
+        if (svc != null) {
+            if (svc.handleMappedKeyEvent(event, source = "dispatchKeyEvent")) {
+                return true
+            }
+        } else {
+            val codeName = KeyEvent.keyCodeToString(event.keyCode)
+            FileLogger.i("Keys", "[dispatchKeyEvent:noSvc] key=$codeName(${event.keyCode}) scan=${event.scanCode} action=${event.action}")
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {

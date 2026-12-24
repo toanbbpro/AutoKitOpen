@@ -161,6 +161,11 @@ class SettingsActivity : Activity() {
         handler.post(vuRunnable)
     }
 
+    override fun onResume() {
+        super.onResume()
+        tvLogPath.text = "File log: ${FileLogger.currentLogPath()}"
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(vuRunnable)
         loopbackRunning = false

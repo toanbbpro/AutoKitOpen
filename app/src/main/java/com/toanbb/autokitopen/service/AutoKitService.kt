@@ -1,17 +1,24 @@
 package com.toanbb.autokitopen.service
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Binder
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.Surface
 import com.toanbb.autokitopen.R
 import com.toanbb.autokitopen.audio.AudioPlayer
@@ -24,13 +31,16 @@ import com.toanbb.autokitopen.usb.Protocol
 import com.toanbb.autokitopen.usb.UsbDongle
 import com.toanbb.autokitopen.video.H264Decoder
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class AutoKitService : Service(), UsbDongle.Listener {
     companion object {
         private const val TAG = "AutoKitService"
+        private const val TAG_KEYS = "Keys"
         private const val CHANNEL_ID = "autokit_open_channel"
         private const val NOTIF_ID = 1001
+        private const val ACTION_HY_MEDIA_BUTTON = "hy.intent.action.MEDIA_BUTTON"
     }
 
     enum class State(val label: String) {
@@ -51,6 +61,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     private val binder = LocalBinder()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val mediaReceiverRegistered = AtomicBoolean(false)
 
     lateinit var settings: AudioSettings
         private set
@@ -60,6 +71,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     private lateinit var h264Decoder: H264Decoder
     private lateinit var usbDongle: UsbDongle
 
+    private var mediaSession: MediaSession? = null
     private var uiCallback: UiCallback? = null
     @Volatile
     private var currentState: State = State.SEARCHING
@@ -79,6 +91,30 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 FileLogger.i(TAG, "Stats 5s: video=$v pkts, audioPcm=$a pkts, droppedMic=${usbDongle.getDroppedMicCount()}, gate=${micGate.stateSummary()}")
             }
             mainHandler.postDelayed(this, 5000L)
+        }
+    }
+
+    private val mediaButtonReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val extrasDesc = try {
+                val b = intent.extras
+                if (b == null || b.isEmpty) {
+                    "(none)"
+                } else {
+                    b.keySet().joinToString(", ") { k ->
+                        @Suppress("DEPRECATION")
+                        "$k=${b.get(k)}"
+                    }
+                }
+            } catch (t: Throwable) {
+                "(err: ${t.message})"
+            }
+            FileLogger.i(TAG_KEYS, "Broadcast ${intent.action} extras=[$extrasDesc]")
+            @Suppress("DEPRECATION")
+            val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            if (event != null) {
+                handleMappedKeyEvent(event, source = "broadcast:${intent.action}")
+            }
         }
     }
 
@@ -102,6 +138,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
         usbDongle = UsbDongle(this, this)
         usbDongle.configure(settings, viewWidth, viewHeight)
         usbDongle.register()
+        registerMediaButtonReceiver()
 
         startAsForeground()
         mainHandler.postDelayed(statsRunnable, 5000L)
@@ -118,6 +155,8 @@ class AutoKitService : Service(), UsbDongle.Listener {
     override fun onDestroy() {
         FileLogger.i(TAG, "Service onDestroy")
         mainHandler.removeCallbacks(statsRunnable)
+        releaseMediaSession()
+        unregisterMediaButtonReceiver()
         micCapture.stopSession()
         audioPlayer.stopSession()
         h264Decoder.stop()
@@ -146,6 +185,43 @@ class AutoKitService : Service(), UsbDongle.Listener {
         usbDongle.send(Protocol.buildTouch(action, xNorm, yNorm))
     }
 
+    fun sendCommand(cmd: Int) {
+        if (!usbDongle.isConnected()) return
+        FileLogger.i(TAG_KEYS, "TX Command: ${Protocol.commandName(cmd)} ($cmd)")
+        usbDongle.send(Protocol.buildCommand(cmd))
+    }
+
+    fun isDongleConnected(): Boolean = usbDongle.isConnected()
+
+    fun isCallActive(): Boolean = micGate.isCallActive()
+
+    fun handleMappedKeyEvent(event: KeyEvent, source: String): Boolean {
+        val codeName = KeyEvent.keyCodeToString(event.keyCode)
+        val actName = when (event.action) {
+            KeyEvent.ACTION_DOWN -> "DOWN"
+            KeyEvent.ACTION_UP -> "UP"
+            else -> "ACT(${event.action})"
+        }
+        FileLogger.i(TAG_KEYS, "[$source] key=$codeName(${event.keyCode}) scan=${event.scanCode} action=$actName callActive=${isCallActive()}")
+
+        if (!usbDongle.isConnected()) return false
+
+        val cmd: Int? = when (event.keyCode) {
+            KeyEvent.KEYCODE_CALL -> Protocol.CMD_ACCEPT_PHONE
+            KeyEvent.KEYCODE_ENDCALL -> Protocol.CMD_REJECT_PHONE
+            KeyEvent.KEYCODE_HEADSETHOOK -> if (isCallActive()) Protocol.CMD_ACCEPT_PHONE else Protocol.CMD_PLAY_OR_PAUSE
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> Protocol.CMD_PLAY_OR_PAUSE
+            KeyEvent.KEYCODE_MEDIA_NEXT -> Protocol.CMD_NEXT
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Protocol.CMD_PREV
+            else -> null
+        }
+        if (cmd == null) return false
+        if (event.action == KeyEvent.ACTION_UP) {
+            sendCommand(cmd)
+        }
+        return true
+    }
+
     fun triggerScan() {
         usbDongle.scanAndConnect()
     }
@@ -167,6 +243,79 @@ class AutoKitService : Service(), UsbDongle.Listener {
         }
     }
 
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private fun registerMediaButtonReceiver() {
+        if (!mediaReceiverRegistered.compareAndSet(false, true)) return
+        val filter = IntentFilter().apply {
+            addAction(ACTION_HY_MEDIA_BUTTON)
+            addAction(Intent.ACTION_MEDIA_BUTTON)
+            priority = IntentFilter.SYSTEM_HIGH_PRIORITY - 1
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(mediaButtonReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(mediaButtonReceiver, filter)
+        }
+        FileLogger.i(TAG_KEYS, "Registered media button receiver (hy + android)")
+    }
+
+    private fun unregisterMediaButtonReceiver() {
+        if (mediaReceiverRegistered.compareAndSet(true, false)) {
+            try {
+                unregisterReceiver(mediaButtonReceiver)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun startMediaSession() {
+        releaseMediaSession()
+        try {
+            val ms = MediaSession(this, "AutoKitOpen")
+            @Suppress("DEPRECATION")
+            ms.setFlags(
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+            )
+            ms.setCallback(object : MediaSession.Callback() {
+                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                    @Suppress("DEPRECATION")
+                    val event = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                    if (event != null && handleMappedKeyEvent(event, source = "MediaSession")) {
+                        return true
+                    }
+                    return super.onMediaButtonEvent(mediaButtonIntent)
+                }
+            })
+            val state = PlaybackState.Builder()
+                .setActions(
+                    PlaybackState.ACTION_PLAY_PAUSE or
+                        PlaybackState.ACTION_PLAY or
+                        PlaybackState.ACTION_PAUSE or
+                        PlaybackState.ACTION_SKIP_TO_NEXT or
+                        PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                )
+                .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                .build()
+            ms.setPlaybackState(state)
+            ms.isActive = true
+            mediaSession = ms
+            FileLogger.i(TAG_KEYS, "MediaSession started")
+        } catch (t: Throwable) {
+            FileLogger.w(TAG_KEYS, "MediaSession start failed: ${t.message}")
+        }
+    }
+
+    private fun releaseMediaSession() {
+        val ms = mediaSession ?: return
+        mediaSession = null
+        try {
+            ms.isActive = false
+            ms.release()
+            FileLogger.i(TAG_KEYS, "MediaSession released")
+        } catch (_: Throwable) {
+        }
+    }
+
     // UsbDongle.Listener
     override fun onSearching() {
         updateState(State.SEARCHING, State.SEARCHING.label)
@@ -182,6 +331,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     override fun onSessionStopped(reason: String) {
         phonePlugged = false
+        releaseMediaSession()
         micGate.reset()
         micCapture.stopSession()
         audioPlayer.stopSession()
@@ -223,11 +373,13 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 micGate.setStopDebounceMs(settings.stopDebounceMs.toLong())
                 audioPlayer.startSession()
                 micCapture.startSession()
+                mainHandler.post { startMediaSession() }
                 updateState(State.PHONE_PLUGGED, "Đã kết nối: $name\nĐang chờ hình ảnh...")
             }
             Protocol.MSG_UNPLUGGED -> {
                 FileLogger.i(TAG, "MSG_UNPLUGGED")
                 phonePlugged = false
+                mainHandler.post { releaseMediaSession() }
                 micGate.reset()
                 micCapture.stopSession()
                 audioPlayer.stopSession()

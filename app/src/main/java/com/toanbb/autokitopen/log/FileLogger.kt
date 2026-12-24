@@ -1,6 +1,8 @@
 package com.toanbb.autokitopen.log
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
@@ -20,22 +22,30 @@ import java.util.concurrent.atomic.AtomicBoolean
 object FileLogger {
     private const val TAG = "AutoKitOpen"
     private const val MAX_FILES = 10
+    private const val MAX_COPY_BYTES = 2 * 1024 * 1024
     private val lineDateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
     private val fileDateFmt = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
 
     private val queue = LinkedBlockingQueue<String>(4096)
     private val initialized = AtomicBoolean(false)
+    private val upgrading = AtomicBoolean(false)
     private var writerThread: Thread? = null
     @Volatile
     private var logFile: File? = null
+    @Volatile
+    private var currentFileName: String = ""
+    @Volatile
+    private var switchTo: File? = null
 
     fun init(context: Context, settings: AudioSettings) {
         if (!initialized.compareAndSet(false, true)) return
+        val fileName = "autokit_${fileDateFmt.format(Date())}.log"
+        currentFileName = fileName
         val dir = resolveLogDir(context)
         val file = try {
             dir.mkdirs()
             pruneOldLogs(dir)
-            val f = File(dir, "autokit_${fileDateFmt.format(Date())}.log")
+            val f = File(dir, fileName)
             f.createNewFile()
             f
         } catch (t: Throwable) {
@@ -43,22 +53,62 @@ object FileLogger {
             val fallback = File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
             fallback.mkdirs()
             pruneOldLogs(fallback)
-            File(fallback, "autokit_${fileDateFmt.format(Date())}.log")
+            File(fallback, fileName)
         }
         logFile = file
 
         writerThread = Thread({
+            var activeFile = file
             var bw: BufferedWriter? = null
             try {
-                bw = BufferedWriter(FileWriter(file, true), 8192)
+                bw = BufferedWriter(FileWriter(activeFile, true), 8192)
                 var count = 0
                 while (true) {
+                    val pendingSwitch = switchTo
+                    if (pendingSwitch != null) {
+                        switchTo = null
+                        try {
+                            bw?.flush()
+                            bw?.close()
+                        } catch (_: Throwable) {
+                        }
+                        val oldFile = activeFile
+                        val oldContent = try {
+                            if (oldFile.exists() && oldFile.length() in 1 until MAX_COPY_BYTES) {
+                                oldFile.readBytes()
+                            } else null
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        activeFile = pendingSwitch
+                        logFile = pendingSwitch
+                        try {
+                            if (oldContent != null) {
+                                activeFile.writeBytes(oldContent)
+                            }
+                            bw = BufferedWriter(FileWriter(activeFile, true), 8192)
+                            val ts = synchronized(lineDateFmt) { lineDateFmt.format(Date()) }
+                            bw.write("$ts I [LogWriter] Logger: Log moved from ${oldFile.absolutePath} to ${activeFile.absolutePath}")
+                            bw.newLine()
+                            bw.flush()
+                            Log.i("$TAG/Logger", "Log moved from ${oldFile.absolutePath} to ${activeFile.absolutePath}")
+                        } catch (t: Throwable) {
+                            Log.e(TAG, "Failed switching log file to $pendingSwitch", t)
+                            activeFile = oldFile
+                            logFile = oldFile
+                            bw = BufferedWriter(FileWriter(activeFile, true), 8192)
+                        } finally {
+                            upgrading.set(false)
+                        }
+                        count = 0
+                    }
+
                     val line = queue.take()
-                    bw.write(line)
-                    bw.newLine()
+                    bw?.write(line)
+                    bw?.newLine()
                     count++
-                    if (queue.isEmpty() || count >= 16) {
-                        bw.flush()
+                    if (queue.isEmpty() || count >= 16 || switchTo != null) {
+                        bw?.flush()
                         count = 0
                     }
                 }
@@ -81,23 +131,65 @@ object FileLogger {
         writeHeader(context, settings)
     }
 
+    fun tryUpgradeToPublic(context: Context) {
+        if (!initialized.get()) return
+        val cur = logFile ?: return
+        if (cur.absolutePath.contains("/Download/AutoKitOpen/")) return
+        if (!upgrading.compareAndSet(false, true)) return
+
+        val pubDir = resolvePublicLogDir()
+        if (pubDir == null) {
+            upgrading.set(false)
+            return
+        }
+        try {
+            pruneOldLogs(pubDir)
+            val name = if (currentFileName.isNotEmpty()) currentFileName else "autokit_${fileDateFmt.format(Date())}.log"
+            val newFile = File(pubDir, name)
+            if (!newFile.exists()) newFile.createNewFile()
+            switchTo = newFile
+            // Wake up writer thread if idle
+            val ts = synchronized(lineDateFmt) { lineDateFmt.format(Date()) }
+            queue.offer("$ts I [${Thread.currentThread().name}] Logger: Upgrading log path to ${newFile.absolutePath}")
+        } catch (t: Throwable) {
+            Log.w(TAG, "tryUpgradeToPublic failed: ${t.message}")
+            upgrading.set(false)
+        }
+    }
+
     private fun resolveLogDir(context: Context): File {
-        return try {
+        resolvePublicLogDir()?.let { return it }
+        return File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
+    }
+
+    private fun resolvePublicLogDir(): File? {
+        val candidates = mutableListOf<File>()
+        try {
             @Suppress("DEPRECATION")
             val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val dir = File(dl, "AutoKitOpen")
-            if (!dir.exists()) dir.mkdirs()
-            if (dir.exists() && dir.canWrite()) {
-                val probe = File(dir, ".probe")
-                probe.writeText("ok")
-                probe.delete()
-                dir
-            } else {
-                File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
-            }
+            candidates.add(File(dl, "AutoKitOpen"))
         } catch (_: Throwable) {
-            File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
         }
+        try {
+            @Suppress("DEPRECATION")
+            val ext = Environment.getExternalStorageDirectory()
+            candidates.add(File(ext, "Download/AutoKitOpen"))
+        } catch (_: Throwable) {
+        }
+
+        for (dir in candidates) {
+            try {
+                if (!dir.exists()) dir.mkdirs()
+                if (dir.exists() && dir.canWrite()) {
+                    val probe = File(dir, ".probe")
+                    probe.writeText("ok")
+                    probe.delete()
+                    return dir
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return null
     }
 
     private fun pruneOldLogs(dir: File) {
@@ -117,9 +209,16 @@ object FileLogger {
         val outFrames = am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) ?: "?"
         val aecAvail = try { AcousticEchoCanceler.isAvailable() } catch (_: Throwable) { false }
         val nsAvail = try { NoiseSuppressor.isAvailable() } catch (_: Throwable) { false }
+        val writePerm = if (Build.VERSION.SDK_INT >= 23) {
+            val g = context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            if (g == PackageManager.PERMISSION_GRANTED) "GRANTED" else "DENIED($g)"
+        } else {
+            "INSTALL_TIME"
+        }
 
         i("Logger", "=== AutoKit Open Session Started ===")
         i("Logger", "Log file: ${currentLogPath()}")
+        i("Logger", "WRITE_EXTERNAL_STORAGE: $writePerm")
         i("Logger", "Device: ${Build.MANUFACTURER} ${Build.MODEL} (hw=${Build.HARDWARE})")
         i("Logger", "Android SDK: ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}), ABIs: ${Build.SUPPORTED_ABIS.joinToString(",")}")
         i("Logger", "Audio HAL: sampleRate=$outRate framesPerBuf=$outFrames aecAvail=$aecAvail nsAvail=$nsAvail")

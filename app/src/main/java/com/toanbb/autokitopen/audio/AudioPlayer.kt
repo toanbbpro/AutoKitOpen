@@ -116,7 +116,11 @@ class AudioPlayer(
     }
 
     private fun releaseAllTracks() {
-        val keys = tracks.keys.toList()
+        val keys = ArrayList<String>()
+        val e = tracks.keys()
+        while (e.hasMoreElements()) {
+            keys.add(e.nextElement())
+        }
         for (k in keys) {
             tracks.remove(k)?.stop()
         }

@@ -103,4 +103,19 @@ class ProtocolTest {
         assertTrue(pcm is Protocol.AudioPacket.Pcm)
         assertArrayEquals(pcmBytes, (pcm as Protocol.AudioPacket.Pcm).data)
     }
+
+    @Test
+    fun mediaAndCallCommandsEncodeCorrectly() {
+        val playPause = Protocol.buildCommand(Protocol.CMD_PLAY_OR_PAUSE)
+        val hdr = Protocol.parseHeader(playPause)!!
+        assertEquals(Protocol.MSG_COMMAND, hdr.type)
+        assertEquals(4, hdr.length)
+        assertEquals(203, Protocol.parseCommand(playPause.copyOfRange(16, 20)))
+
+        assertEquals(204, Protocol.parseCommand(Protocol.buildCommand(Protocol.CMD_NEXT).copyOfRange(16, 20)))
+        assertEquals(205, Protocol.parseCommand(Protocol.buildCommand(Protocol.CMD_PREV).copyOfRange(16, 20)))
+        assertEquals("playOrPause", Protocol.commandName(Protocol.CMD_PLAY_OR_PAUSE))
+        assertEquals("next", Protocol.commandName(Protocol.CMD_NEXT))
+        assertEquals("prev", Protocol.commandName(Protocol.CMD_PREV))
+    }
 }

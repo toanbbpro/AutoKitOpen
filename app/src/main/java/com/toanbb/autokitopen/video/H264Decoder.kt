@@ -1,13 +1,16 @@
 package com.toanbb.autokitopen.video
 
+import android.graphics.SurfaceTexture
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Build
 import android.view.Surface
 import com.toanbb.autokitopen.log.FileLogger
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class H264Decoder(
     private val onRequestKeyframe: () -> Unit
@@ -23,27 +26,40 @@ class H264Decoder(
     private val queue = LinkedBlockingQueue<VideoFrame>()
     private val running = AtomicBoolean(false)
     private val droppedFrames = AtomicInteger(0)
+    private val pendingSurfaceSwap = AtomicBoolean(false)
+    private val resumeRequestedAtMs = AtomicLong(-1L)
 
     @Volatile
     private var surface: Surface? = null
+    @Volatile
+    private var swapUnsupported = Build.VERSION.SDK_INT < 23
+
+    private var dummyTexture: SurfaceTexture? = null
+    private var dummySurface: Surface? = null
     private var decoderThread: Thread? = null
 
     fun setSurface(newSurface: Surface?) {
         val old = surface
+        if (newSurface === old) return
         surface = newSurface
-        if (newSurface != null && newSurface != old) {
-            FileLogger.i(TAG, "Surface attached")
-            queue.clear()
+        if (newSurface != null) {
+            FileLogger.i(TAG, "Surface attached (fastSwap=${!swapUnsupported})")
+            resumeRequestedAtMs.set(System.currentTimeMillis())
+            pendingSurfaceSwap.set(true)
             ensureRunning()
             onRequestKeyframe()
-        } else if (newSurface == null) {
-            FileLogger.i(TAG, "Surface detached")
-            queue.clear()
+        } else {
+            FileLogger.i(TAG, "Surface detached (fastSwap=${!swapUnsupported})")
+            pendingSurfaceSwap.set(true)
+            if (swapUnsupported) {
+                queue.clear()
+            }
         }
     }
 
     fun feed(width: Int, height: Int, data: ByteArray) {
-        if (surface == null || data.isEmpty()) return
+        if (data.isEmpty()) return
+        if (swapUnsupported && surface == null) return
         ensureRunning()
         if (queue.size >= MAX_QUEUE_FRAMES) {
             queue.poll()
@@ -61,13 +77,37 @@ class H264Decoder(
         }
         decoderThread = null
         queue.clear()
+        releaseDummySurface()
+    }
+
+    private fun getOrCreateDummySurface(w: Int, h: Int): Surface? {
+        dummySurface?.let { if (it.isValid) return it }
+        releaseDummySurface()
+        return try {
+            val st = SurfaceTexture(0)
+            st.setDefaultBufferSize(if (w > 0) w else 800, if (h > 0) h else 480)
+            val s = Surface(st)
+            dummyTexture = st
+            dummySurface = s
+            s
+        } catch (t: Throwable) {
+            FileLogger.w(TAG, "Failed creating dummy surface: ${t.message}")
+            null
+        }
+    }
+
+    private fun releaseDummySurface() {
+        try { dummySurface?.release() } catch (_: Throwable) {}
+        try { dummyTexture?.release() } catch (_: Throwable) {}
+        dummySurface = null
+        dummyTexture = null
     }
 
     private fun ensureRunning() {
         if (!running.compareAndSet(false, true)) return
         decoderThread = Thread({
             var codec: MediaCodec? = null
-            var configuredSurface: Surface? = null
+            var activeOutSurface: Surface? = null
             var configuredW = 0
             var configuredH = 0
             val bufferInfo = MediaCodec.BufferInfo()
@@ -78,25 +118,65 @@ class H264Decoder(
 
             while (running.get()) {
                 try {
-                    val frame = queue.poll(200, TimeUnit.MILLISECONDS) ?: continue
-                    val targetSurface = surface
-                    if (targetSurface == null || !targetSurface.isValid) {
-                        releaseCodec(codec)
-                        codec = null
-                        configuredSurface = null
-                        continue
+                    val frame = queue.poll(200, TimeUnit.MILLISECONDS)
+                    val realSurface = surface
+                    val realValid = realSurface != null && realSurface.isValid
+
+                    // Handle pending surface swap even when no frame has arrived yet
+                    if (pendingSurfaceSwap.getAndSet(false) && codec != null) {
+                        if (!swapUnsupported && Build.VERSION.SDK_INT >= 23) {
+                            val swapTarget = if (realValid) realSurface else getOrCreateDummySurface(configuredW, configuredH)
+                            if (swapTarget != null && swapTarget !== activeOutSurface) {
+                                try {
+                                    codec.setOutputSurface(swapTarget)
+                                    activeOutSurface = swapTarget
+                                    FileLogger.i(TAG, "setOutputSurface -> ${if (realValid) "REAL" else "DUMMY"}")
+                                } catch (t: Throwable) {
+                                    FileLogger.w(TAG, "setOutputSurface unsupported, fallback recreate: ${t.message}")
+                                    swapUnsupported = true
+                                    releaseCodec(codec)
+                                    codec = null
+                                    activeOutSurface = null
+                                    onRequestKeyframe()
+                                }
+                            }
+                        } else if (!realValid) {
+                            releaseCodec(codec)
+                            codec = null
+                            activeOutSurface = null
+                        } else if (activeOutSurface !== realSurface) {
+                            releaseCodec(codec)
+                            codec = null
+                            activeOutSurface = null
+                        }
                     }
 
-                    val needReconfig = codec == null ||
-                        configuredSurface != targetSurface ||
-                        (frame.width > 0 && frame.height > 0 && (frame.width != configuredW || frame.height != configuredH))
+                    if (frame == null) continue
 
-                    if (needReconfig) {
+                    val sizeChanged = frame.width > 0 && frame.height > 0 &&
+                        (frame.width != configuredW || frame.height != configuredH)
+
+                    val needCreate = codec == null || sizeChanged ||
+                        (swapUnsupported && realValid && activeOutSurface !== realSurface)
+
+                    if (needCreate) {
                         releaseCodec(codec)
+                        codec = null
+                        activeOutSurface = null
                         val w = if (frame.width > 0) frame.width else 800
                         val h = if (frame.height > 0) frame.height else 480
-                        codec = createCodec(targetSurface, w, h)
-                        configuredSurface = targetSurface
+                        val initSurface = if (realValid) {
+                            realSurface
+                        } else if (!swapUnsupported) {
+                            getOrCreateDummySurface(w, h)
+                        } else {
+                            null
+                        }
+                        if (initSurface == null) {
+                            continue
+                        }
+                        codec = createCodec(initSurface, w, h)
+                        activeOutSurface = initSurface
                         configuredW = w
                         configuredH = h
                         if (codec == null) {
@@ -126,10 +206,17 @@ class H264Decoder(
                         droppedFrames.incrementAndGet()
                     }
 
+                    val shouldRender = realValid && activeOutSurface === realSurface
                     var outIdx = activeCodec.dequeueOutputBuffer(bufferInfo, 0L)
                     while (outIdx >= 0) {
-                        activeCodec.releaseOutputBuffer(outIdx, true)
-                        renderedCount++
+                        activeCodec.releaseOutputBuffer(outIdx, shouldRender)
+                        if (shouldRender) {
+                            renderedCount++
+                            val reqMs = resumeRequestedAtMs.getAndSet(-1L)
+                            if (reqMs > 0L) {
+                                FileLogger.i(TAG, "Resume render latency=${System.currentTimeMillis() - reqMs}ms")
+                            }
+                        }
                         outIdx = activeCodec.dequeueOutputBuffer(bufferInfo, 0L)
                     }
 
@@ -137,7 +224,10 @@ class H264Decoder(
                     if (now - lastStatsMs >= 5000L) {
                         val fps = renderedCount * 1000.0 / (now - lastStatsMs)
                         val totalDrop = droppedFrames.get()
-                        FileLogger.i(TAG, "Video: ${String.format(java.util.Locale.US, "%.1f", fps)} fps, dropped+${totalDrop - lastDropped} (total=$totalDrop), ${configuredW}x${configuredH}")
+                        FileLogger.i(
+                            TAG,
+                            "Video: ${String.format(java.util.Locale.US, "%.1f", fps)} fps, dropped+${totalDrop - lastDropped} (total=$totalDrop), ${configuredW}x${configuredH}, render=$shouldRender"
+                        )
                         renderedCount = 0
                         lastDropped = totalDrop
                         lastStatsMs = now
@@ -148,7 +238,7 @@ class H264Decoder(
                     FileLogger.e(TAG, "Decoder error, recreating", t)
                     releaseCodec(codec)
                     codec = null
-                    configuredSurface = null
+                    activeOutSurface = null
                     onRequestKeyframe()
                 }
             }
