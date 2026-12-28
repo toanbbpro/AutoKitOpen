@@ -17,6 +17,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.view.View
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -57,6 +59,10 @@ class SettingsActivity : Activity() {
     private lateinit var sbVoiceVol: SeekBar
     private lateinit var cbPerfOverlay: CheckBox
     private lateinit var cbRaiseOnCall: CheckBox
+    private lateinit var spWallpaper: Spinner
+    private lateinit var spAutoConnect: Spinner
+    private lateinit var spPreferredDevice: Spinner
+    private val deviceChoices = mutableListOf<Pair<String, String>>() // mac to displayName
     private lateinit var cbAecNs: CheckBox
     private lateinit var cbKeepWarm: CheckBox
     private lateinit var cbAutoFallback: CheckBox
@@ -89,6 +95,7 @@ class SettingsActivity : Activity() {
             service = (binder as? AutoKitService.LocalBinder)?.getService()
             bound = true
             updateLoopbackEnabled()
+            refreshPreferredDeviceSpinner()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -140,6 +147,9 @@ class SettingsActivity : Activity() {
         sbVoiceVol = findViewById(R.id.sbVoiceVol)
         cbPerfOverlay = findViewById(R.id.cbPerfOverlay)
         cbRaiseOnCall = findViewById(R.id.cbRaiseOnCall)
+        spWallpaper = findViewById(R.id.spWallpaper)
+        spAutoConnect = findViewById(R.id.spAutoConnect)
+        spPreferredDevice = findViewById(R.id.spPreferredDevice)
         cbAecNs = findViewById(R.id.cbAecNs)
         cbKeepWarm = findViewById(R.id.cbKeepWarm)
         cbAutoFallback = findViewById(R.id.cbAutoFallback)
@@ -320,6 +330,77 @@ class SettingsActivity : Activity() {
         bind(spVideoFit, arrayOf(getString(R.string.video_fit_stretch), getString(R.string.video_fit_aspect)))
         bind(spNightMode, arrayOf(getString(R.string.night_off), getString(R.string.night_on), getString(R.string.night_system)))
         bind(spFps, arrayOf("30 fps", "60 fps"))
+        bind(
+            spWallpaper,
+            arrayOf(
+                getString(R.string.wallpaper_black),
+                getString(R.string.wallpaper_cyber_grid),
+                getString(R.string.wallpaper_circuit_hud),
+                getString(R.string.wallpaper_carbon_tech),
+                getString(R.string.wallpaper_aurora_dark)
+            )
+        )
+        bind(
+            spAutoConnect,
+            arrayOf(
+                getString(R.string.auto_connect_last),
+                getString(R.string.auto_connect_pinned),
+                getString(R.string.auto_connect_off)
+            )
+        )
+        spAutoConnect.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                spPreferredDevice.isEnabled = (position == AudioSettings.AUTO_CONNECT_PINNED)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        refreshPreferredDeviceSpinner()
+    }
+
+    private fun refreshPreferredDeviceSpinner() {
+        val currentSelectionMac = deviceChoices
+            .getOrNull(spPreferredDevice.selectedItemPosition)?.first
+            ?.ifBlank { settings.preferredDeviceMac }
+            ?: settings.preferredDeviceMac
+
+        val seen = LinkedHashMap<String, String>()
+        service?.getPairedDevices()?.forEach { dev ->
+            if (dev.mac.isNotBlank()) {
+                seen[dev.mac.uppercase(Locale.US)] = "${dev.name} (${dev.mac})"
+            }
+        }
+        val prefMac = settings.preferredDeviceMac
+        if (prefMac.isNotBlank() && !seen.containsKey(prefMac.uppercase(Locale.US))) {
+            val label = settings.preferredDeviceName.ifBlank { prefMac }
+            seen[prefMac.uppercase(Locale.US)] = "$label ($prefMac)"
+        }
+        val lastMac = settings.lastConnectedMac
+        if (lastMac.isNotBlank() && !seen.containsKey(lastMac.uppercase(Locale.US))) {
+            val label = settings.lastConnectedName.ifBlank { lastMac }
+            seen[lastMac.uppercase(Locale.US)] = "$label ($lastMac)"
+        }
+
+        deviceChoices.clear()
+        deviceChoices.add("" to getString(R.string.preferred_device_none))
+        for ((mac, label) in seen) {
+            deviceChoices.add(mac to label)
+        }
+
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            deviceChoices.map { it.second }.toTypedArray()
+        )
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spPreferredDevice.adapter = adapter
+
+        val selIdx = if (currentSelectionMac.isNotBlank()) {
+            deviceChoices.indexOfFirst { it.first.equals(currentSelectionMac, ignoreCase = true) }.coerceAtLeast(0)
+        } else {
+            0
+        }
+        spPreferredDevice.setSelection(selIdx)
+        spPreferredDevice.isEnabled = (spAutoConnect.selectedItemPosition == AudioSettings.AUTO_CONNECT_PINNED)
     }
 
     private fun loadValues() {
@@ -347,6 +428,9 @@ class SettingsActivity : Activity() {
         cbAutoFallback.isChecked = settings.autoFallbackSource
         cbPerfOverlay.isChecked = settings.showPerfOverlay
         cbRaiseOnCall.isChecked = settings.raiseOnCall
+        spWallpaper.setSelection(settings.wallpaper.coerceIn(AudioSettings.WALLPAPER_BLACK, AudioSettings.WALLPAPER_AURORA_DARK))
+        spAutoConnect.setSelection(settings.autoConnectMode.coerceIn(AudioSettings.AUTO_CONNECT_LAST, AudioSettings.AUTO_CONNECT_OFF))
+        refreshPreferredDeviceSpinner()
         cbAutoUpdate.isChecked = UpdateManager.isAutoUpdateEnabled(this)
 
         val gainProg = ((settings.micGain - 1.0f) * 10.0f).toInt().coerceIn(0, 30)
@@ -378,6 +462,19 @@ class SettingsActivity : Activity() {
         settings.autoFallbackSource = cbAutoFallback.isChecked
         settings.showPerfOverlay = cbPerfOverlay.isChecked
         settings.raiseOnCall = cbRaiseOnCall.isChecked
+        settings.wallpaper = spWallpaper.selectedItemPosition
+        settings.autoConnectMode = spAutoConnect.selectedItemPosition
+        val chosen = deviceChoices.getOrNull(spPreferredDevice.selectedItemPosition)
+        if (chosen != null && chosen.first.isNotBlank()) {
+            settings.preferredDeviceMac = chosen.first
+            val cleanName = chosen.second.substringBeforeLast(" (").trim()
+            settings.preferredDeviceName = cleanName
+        } else if (settings.autoConnectMode != AudioSettings.AUTO_CONNECT_PINNED) {
+            // Keep existing preferred MAC unless user explicitly cleared it while in pinned mode
+        } else {
+            settings.preferredDeviceMac = ""
+            settings.preferredDeviceName = ""
+        }
         UpdateManager.setAutoUpdateEnabled(this, cbAutoUpdate.isChecked)
         settings.micGain = 1.0f + sbGain.progress / 10.0f
         settings.stopDebounceMs = sbDebounce.progress * 100

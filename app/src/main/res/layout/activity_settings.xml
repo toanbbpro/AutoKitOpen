@@ -291,6 +291,42 @@
             android:layout_height="wrap_content"
             android:text="@string/cb_raise_on_call"
             android:textColor="#FFFFFF"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_wallpaper"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spWallpaper"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_auto_connect"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spAutoConnect"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/label_preferred_device"
+            android:textColor="#DDDDDD"
+            android:textSize="14sp" />
+        <Spinner
+            android:id="@+id/spPreferredDevice"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
             android:layout_marginBottom="12dp" />
 
         <TextView

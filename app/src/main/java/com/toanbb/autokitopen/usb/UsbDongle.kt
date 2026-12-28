@@ -257,12 +257,22 @@ class UsbDongle(
         // Force audio over USB link instead of phone BT bypass
         send(Protocol.buildCommand(Protocol.CMD_AUDIO_TRANSFER_OFF))
 
-        mainHandler.postDelayed({
-            if (running.get()) {
-                FileLogger.i(TAG, "Sending CMD_WIFI_CONNECT (1002)")
-                send(Protocol.buildCommand(Protocol.CMD_WIFI_CONNECT))
-            }
-        }, WIFI_CONNECT_DELAY_MS)
+        val autoMode = settings?.autoConnectMode ?: AudioSettings.AUTO_CONNECT_LAST
+        val hasSpecificTarget = when (autoMode) {
+            AudioSettings.AUTO_CONNECT_OFF -> true
+            AudioSettings.AUTO_CONNECT_PINNED -> !settings?.preferredDeviceMac.isNullOrBlank()
+            else -> !settings?.lastConnectedMac.isNullOrBlank()
+        }
+        if (!hasSpecificTarget) {
+            mainHandler.postDelayed({
+                if (running.get()) {
+                    FileLogger.i(TAG, "Sending CMD_WIFI_CONNECT (1002)")
+                    send(Protocol.buildCommand(Protocol.CMD_WIFI_CONNECT))
+                }
+            }, WIFI_CONNECT_DELAY_MS)
+        } else {
+            FileLogger.i(TAG, "Skipping generic CMD_WIFI_CONNECT (autoConnectMode=$autoMode)")
+        }
     }
 
     fun send(packet: ByteArray, isMic: Boolean = false) {

@@ -20,7 +20,12 @@
 
     <!-- Paired devices -->
     <string name="bt_dongle_label">Bluetooth dongle: %1$s</string>
-    <string name="paired_devices_header">Thiết bị đã từng kết nối (chạm để kết nối):</string>
+    <string name="paired_devices_header">Thiết bị đã từng kết nối (chạm để kết nối, ★ để tự kết nối):</string>
+    <string name="device_pinned_badge">★ Tự kết nối</string>
+    <string name="toast_device_pinned">Đã ghim tự kết nối: %1$s</string>
+    <string name="toast_device_unpinned">Đã bỏ ghim (chuyển sang tự kết nối máy cuối cùng)</string>
+    <string name="pin_device_desc">Ghim thiết bị tự kết nối</string>
+    <string name="forget_device_desc">Quên thiết bị</string>
     <string name="forget_device_title">Quên thiết bị</string>
     <string name="forget_device_message">Xóa \"%1$s\" khỏi danh sách đã ghép đôi trên dongle?</string>
     <string name="btn_delete">Xóa</string>
@@ -66,6 +71,18 @@
     <string name="label_voice_volume">Âm lượng gọi/dẫn đường (kênh voice): %1$d%%</string>
     <string name="cb_perf_overlay">Hiện thông số hiệu năng (FPS/độ phân giải)</string>
     <string name="cb_raise_on_call">Tự mở màn hình AutoKit khi có cuộc gọi</string>
+    <string name="label_wallpaper">Màn hình nền chờ công nghệ</string>
+    <string name="wallpaper_black">Đen thuần (OLED)</string>
+    <string name="wallpaper_cyber_grid">Cyber Grid (Lưới công nghệ)</string>
+    <string name="wallpaper_circuit_hud">Circuit HUD (Mạch điện &amp; Radar)</string>
+    <string name="wallpaper_carbon_tech">Carbon Tech (Vân Carbon)</string>
+    <string name="wallpaper_aurora_dark">Aurora Dark (Cực quang tối)</string>
+    <string name="label_auto_connect">Chế độ tự động kết nối</string>
+    <string name="auto_connect_last">Thiết bị kết nối gần nhất</string>
+    <string name="auto_connect_pinned">Thiết bị cố định trong danh sách</string>
+    <string name="auto_connect_off">Tắt (chọn thủ công)</string>
+    <string name="label_preferred_device">Thiết bị tự động kết nối cố định</string>
+    <string name="preferred_device_none">(Chưa có — hãy ghim ★ hoặc kết nối 1 lần)</string>
     <string name="label_log_file">File log: %1$s</string>
     <string name="log_not_initialized">(chưa khởi tạo)</string>
 

@@ -25,6 +25,7 @@ import android.view.Surface
 import com.toanbb.autokitopen.R
 import com.toanbb.autokitopen.audio.AudioPlayer
 import com.toanbb.autokitopen.audio.AudioSettings
+import com.toanbb.autokitopen.audio.resolveAutoConnectMac
 import com.toanbb.autokitopen.audio.MicCapture
 import com.toanbb.autokitopen.audio.MicGate
 import com.toanbb.autokitopen.log.FileLogger
@@ -92,6 +93,9 @@ class AutoKitService : Service(), UsbDongle.Listener {
     @Volatile
     private var videoH = 0
     private var phonePlugged = false
+    private var autoConnectAttempted = false
+    private var activeBtMac: String = ""
+    private var activeBtName: String = ""
     @Volatile
     private var pairedDevices: List<Protocol.PairedDevice> = emptyList()
     @Volatile
@@ -207,9 +211,14 @@ class AutoKitService : Service(), UsbDongle.Listener {
         }
     }
 
+    fun getPairedDevices(): List<Protocol.PairedDevice> = pairedDevices
+
     fun connectToDevice(mac: String, name: String) {
         if (!usbDongle.isConnected()) return
         FileLogger.i(TAG, "Manual connect requested: $name ($mac)")
+        autoConnectAttempted = true
+        settings.lastConnectedMac = mac
+        if (name.isNotBlank()) settings.lastConnectedName = name
         usbDongle.send(Protocol.buildConnectBtAddress(mac))
         updateState(State.DONGLE_CONNECTED, getString(R.string.state_connecting_to, name))
     }
@@ -218,6 +227,17 @@ class AutoKitService : Service(), UsbDongle.Listener {
         if (!usbDongle.isConnected()) return
         FileLogger.i(TAG, "Forget paired device: $mac")
         usbDongle.send(Protocol.buildForgetBtAddress(mac))
+        if (settings.preferredDeviceMac.equals(mac, ignoreCase = true)) {
+            settings.preferredDeviceMac = ""
+            settings.preferredDeviceName = ""
+            if (settings.autoConnectMode == AudioSettings.AUTO_CONNECT_PINNED) {
+                settings.autoConnectMode = AudioSettings.AUTO_CONNECT_LAST
+            }
+        }
+        if (settings.lastConnectedMac.equals(mac, ignoreCase = true)) {
+            settings.lastConnectedMac = ""
+            settings.lastConnectedName = ""
+        }
         pairedDevices = pairedDevices.filterNot { it.mac.equals(mac, ignoreCase = true) }
         notifyPairedDevices()
     }
@@ -467,11 +487,15 @@ class AutoKitService : Service(), UsbDongle.Listener {
     }
 
     override fun onDongleConnected(deviceName: String) {
+        autoConnectAttempted = false
         updateState(State.DONGLE_CONNECTED, getString(R.string.state_dongle_connected_detail, deviceName))
     }
 
     override fun onSessionStopped(reason: String) {
         phonePlugged = false
+        autoConnectAttempted = false
+        activeBtMac = ""
+        activeBtName = ""
         pairedDevices = emptyList()
         dongleBtName = null
         notifyPairedDevices()
@@ -521,6 +545,11 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 val name = info?.let { Protocol.phoneTypeName(it.phoneType) } ?: "Unknown"
                 FileLogger.i(TAG, "MSG_PLUGGED: type=$name wifi=${info?.wifi}")
                 phonePlugged = true
+                autoConnectAttempted = true
+                if (activeBtMac.isNotBlank()) {
+                    settings.lastConnectedMac = activeBtMac
+                    if (activeBtName.isNotBlank()) settings.lastConnectedName = activeBtName
+                }
                 h264Decoder.resetSession()
                 micGate.setStopDebounceMs(settings.stopDebounceMs.toLong())
                 audioPlayer.startSession()
@@ -567,12 +596,28 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 FileLogger.i(TAG, "BluetoothPairedList (${parsed.size} devices): $text")
                 pairedDevices = parsed
                 notifyPairedDevices()
+                maybeAutoConnect(parsed)
+            }
+            Protocol.MSG_BOX_SETTINGS -> {
+                val text = String(payload, StandardCharsets.UTF_8).trim('\u0000', ' ', '\n', '\r')
+                FileLogger.i(TAG, "BoxSettings: $text")
+                try {
+                    val obj = org.json.JSONObject(text)
+                    val mac = obj.optString("btMacAddr", "").trim()
+                    val name = obj.optString("btName", "").trim()
+                    if (mac.isNotEmpty()) {
+                        activeBtMac = mac
+                        if (name.isNotEmpty()) activeBtName = name
+                        settings.lastConnectedMac = mac
+                        if (name.isNotEmpty()) settings.lastConnectedName = name
+                    }
+                } catch (_: Throwable) {
+                }
             }
             Protocol.MSG_SOFTWARE_VERSION,
             Protocol.MSG_BT_ADDRESS,
             Protocol.MSG_BT_PIN,
-            Protocol.MSG_WIFI_DEVICE_NAME,
-            Protocol.MSG_BOX_SETTINGS -> {
+            Protocol.MSG_WIFI_DEVICE_NAME -> {
                 val text = String(payload, StandardCharsets.UTF_8).trim('\u0000', ' ', '\n', '\r')
                 FileLogger.i(TAG, "${Protocol.messageTypeName(header.type)}: $text")
             }
@@ -583,6 +628,27 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 FileLogger.i(TAG, "RX ${Protocol.messageTypeName(header.type)} (0x${header.type.toString(16)}) len=${payload.size}")
             }
         }
+    }
+
+    private fun maybeAutoConnect(devices: List<Protocol.PairedDevice>) {
+        if (phonePlugged || autoConnectAttempted || devices.isEmpty()) return
+        val mode = settings.autoConnectMode
+        val targetMac = resolveAutoConnectMac(
+            mode = mode,
+            preferredMac = settings.preferredDeviceMac,
+            lastMac = settings.lastConnectedMac,
+            pairedMacs = devices.map { it.mac }
+        ) ?: return
+        val dev = devices.firstOrNull { it.mac.equals(targetMac, ignoreCase = true) }
+        val targetName = dev?.name ?: targetMac
+        autoConnectAttempted = true
+        mainHandler.postDelayed({
+            if (!phonePlugged && usbDongle.isConnected()) {
+                FileLogger.i(TAG, "Auto-connecting (mode=$mode) to $targetName ($targetMac)")
+                usbDongle.send(Protocol.buildConnectBtAddress(targetMac))
+                updateState(State.DONGLE_CONNECTED, getString(R.string.state_connecting_to, targetName))
+            }
+        }, 500L)
     }
 
     private fun handleAudioCommand(pkt: Protocol.AudioPacket.Command) {

@@ -20,7 +20,12 @@
 
     <!-- Paired devices -->
     <string name="bt_dongle_label">Dongle Bluetooth: %1$s</string>
-    <string name="paired_devices_header">Previously paired devices (tap to connect):</string>
+    <string name="paired_devices_header">Previously paired devices (tap to connect, ★ to auto-connect):</string>
+    <string name="device_pinned_badge">★ Auto-connect</string>
+    <string name="toast_device_pinned">Auto-connect pinned to %1$s</string>
+    <string name="toast_device_unpinned">Cleared pinned device (using last connected)</string>
+    <string name="pin_device_desc">Pin device for auto-connect</string>
+    <string name="forget_device_desc">Forget device</string>
     <string name="forget_device_title">Forget device</string>
     <string name="forget_device_message">Remove \"%1$s\" from the dongle\'s paired list?</string>
     <string name="btn_delete">Remove</string>
@@ -66,6 +71,18 @@
     <string name="label_voice_volume">Call / voice channel volume: %1$d%%</string>
     <string name="cb_perf_overlay">Show performance overlay (FPS/resolution)</string>
     <string name="cb_raise_on_call">Bring AutoKit to front on phone calls</string>
+    <string name="label_wallpaper">Standby tech wallpaper</string>
+    <string name="wallpaper_black">Pure Black (OLED)</string>
+    <string name="wallpaper_cyber_grid">Cyber Grid</string>
+    <string name="wallpaper_circuit_hud">Circuit HUD</string>
+    <string name="wallpaper_carbon_tech">Carbon Tech</string>
+    <string name="wallpaper_aurora_dark">Aurora Dark</string>
+    <string name="label_auto_connect">Auto-connect mode</string>
+    <string name="auto_connect_last">Last connected device</string>
+    <string name="auto_connect_pinned">Pinned device from list</string>
+    <string name="auto_connect_off">Off (manual)</string>
+    <string name="label_preferred_device">Pinned auto-connect device</string>
+    <string name="preferred_device_none">(None — pin a device or connect once)</string>
     <string name="label_log_file">Log file: %1$s</string>
     <string name="log_not_initialized">(not initialized)</string>
 

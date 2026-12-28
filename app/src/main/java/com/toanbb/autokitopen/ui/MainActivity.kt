@@ -41,6 +41,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
 
     private lateinit var rootFrame: View
     private lateinit var surfaceView: SurfaceView
+    private lateinit var wallpaperView: TechWallpaperView
     private var videoW = 0
     private var videoH = 0
     private lateinit var statusContainer: View
@@ -49,7 +50,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     private lateinit var pairedSection: View
     private lateinit var pairedListContainer: LinearLayout
     private lateinit var perfOverlay: TextView
-    private lateinit var btnSettings: TextView
+    private lateinit var btnSettings: View
+    private var cachedPairedDevices: List<Protocol.PairedDevice> = emptyList()
+    private var cachedBtName: String? = null
 
     private val perfHandler = Handler(Looper.getMainLooper())
     private var perfEnabled = false
@@ -104,6 +107,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
 
         rootFrame = findViewById(R.id.rootFrame)
         surfaceView = findViewById(R.id.videoSurface)
+        wallpaperView = findViewById(R.id.wallpaperView)
+        wallpaperView.setMode(AudioSettings(this).wallpaper)
         rootFrame.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             val nw = right - left
             val nh = bottom - top
@@ -143,7 +148,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         super.onResume()
         applyImmersiveMode()
         applyVideoFit()
-        perfEnabled = AudioSettings(this).showPerfOverlay
+        val curSettings = AudioSettings(this)
+        wallpaperView.setMode(curSettings.wallpaper)
+        if (cachedPairedDevices.isNotEmpty()) {
+            renderPairedDevices(cachedPairedDevices, cachedBtName)
+        }
+        perfEnabled = curSettings.showPerfOverlay
         perfHandler.removeCallbacks(perfRunnable)
         perfHandler.post(perfRunnable)
         FileLogger.tryUpgradeToPublic(applicationContext)
@@ -266,8 +276,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     override fun onStateChanged(state: AutoKitService.State, detail: String) {
         runOnUiThread {
             if (state == AutoKitService.State.STREAMING) {
+                wallpaperView.visibility = View.GONE
                 statusContainer.visibility = View.GONE
             } else {
+                wallpaperView.visibility = View.VISIBLE
                 statusContainer.visibility = View.VISIBLE
                 statusText.text = detail
             }
@@ -304,78 +316,121 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
 
     override fun onPairedDevicesChanged(devices: List<Protocol.PairedDevice>, btName: String?) {
         runOnUiThread {
-            if (!btName.isNullOrBlank()) {
-                btInfoText.text = getString(R.string.bt_dongle_label, btName)
-                btInfoText.visibility = View.VISIBLE
-            } else {
-                btInfoText.visibility = View.GONE
+            cachedPairedDevices = devices
+            cachedBtName = btName
+            renderPairedDevices(devices, btName)
+        }
+    }
+
+    private fun renderPairedDevices(devices: List<Protocol.PairedDevice>, btName: String?) {
+        if (!btName.isNullOrBlank()) {
+            btInfoText.text = getString(R.string.bt_dongle_label, btName)
+            btInfoText.visibility = View.VISIBLE
+        } else {
+            btInfoText.visibility = View.GONE
+        }
+
+        pairedListContainer.removeAllViews()
+        if (devices.isEmpty()) {
+            pairedSection.visibility = View.GONE
+            return
+        }
+        pairedSection.visibility = View.VISIBLE
+        val settings = AudioSettings(this)
+        val pinnedMac = if (settings.autoConnectMode == AudioSettings.AUTO_CONNECT_PINNED) {
+            settings.preferredDeviceMac
+        } else {
+            ""
+        }
+        val density = resources.displayMetrics.density
+        val padH = (14 * density).toInt()
+        val padV = (10 * density).toInt()
+        val gap = (8 * density).toInt()
+        val iconBtnSize = (48 * density).toInt()
+
+        for (dev in devices) {
+            val isPinned = pinnedMac.isNotEmpty() && pinnedMac.equals(dev.mac, ignoreCase = true)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_device_item)
+                setPadding(padH, padV, padH / 2, padV)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = gap }
             }
 
-            pairedListContainer.removeAllViews()
-            if (devices.isEmpty()) {
-                pairedSection.visibility = View.GONE
-                return@runOnUiThread
-            }
-            pairedSection.visibility = View.VISIBLE
-            val density = resources.displayMetrics.density
-            val padH = (14 * density).toInt()
-            val padV = (10 * density).toInt()
-            val gap = (8 * density).toInt()
-
-            for (dev in devices) {
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setBackgroundResource(R.drawable.bg_device_item)
-                    setPadding(padH, padV, padH, padV)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = gap }
+            val infoCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    service?.connectToDevice(dev.mac, dev.name)
                 }
+            }
+            val tvName = TextView(this).apply {
+                text = if (isPinned) "${dev.name}  •  ${getString(R.string.device_pinned_badge)}" else dev.name
+                setTextColor(if (isPinned) 0xFFFFE082.toInt() else 0xFFFFFFFF.toInt())
+                textSize = 16f
+            }
+            val tvMac = TextView(this).apply {
+                text = dev.mac
+                setTextColor(0xFF9AA4AE.toInt())
+                textSize = 12f
+            }
+            infoCol.addView(tvName)
+            infoCol.addView(tvMac)
 
-                val infoCol = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener {
-                        service?.connectToDevice(dev.mac, dev.name)
+            val btnPin = TextView(this).apply {
+                text = if (isPinned) "★" else "☆"
+                setTextColor(if (isPinned) 0xFFFFD54F.toInt() else 0xFF9AA4AE.toInt())
+                textSize = 22f
+                gravity = Gravity.CENTER
+                contentDescription = getString(R.string.pin_device_desc)
+                layoutParams = LinearLayout.LayoutParams(iconBtnSize, iconBtnSize)
+                setOnClickListener {
+                    if (isPinned) {
+                        settings.preferredDeviceMac = ""
+                        settings.preferredDeviceName = ""
+                        settings.autoConnectMode = AudioSettings.AUTO_CONNECT_LAST
+                        Toast.makeText(this@MainActivity, R.string.toast_device_unpinned, Toast.LENGTH_SHORT).show()
+                    } else {
+                        settings.preferredDeviceMac = dev.mac
+                        settings.preferredDeviceName = dev.name
+                        settings.autoConnectMode = AudioSettings.AUTO_CONNECT_PINNED
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.toast_device_pinned, dev.name),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
+                    renderPairedDevices(cachedPairedDevices, cachedBtName)
                 }
-                val tvName = TextView(this).apply {
-                    text = dev.name
-                    setTextColor(0xFFFFFFFF.toInt())
-                    textSize = 16f
-                }
-                val tvMac = TextView(this).apply {
-                    text = dev.mac
-                    setTextColor(0xFF9AA4AE.toInt())
-                    textSize = 12f
-                }
-                infoCol.addView(tvName)
-                infoCol.addView(tvMac)
-
-                val btnForget = TextView(this).apply {
-                    text = "✕"
-                    setTextColor(0xFFFF8A80.toInt())
-                    textSize = 16f
-                    gravity = Gravity.CENTER
-                    setPadding(padH, padV / 2, padH / 2, padV / 2)
-                    setOnClickListener {
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle(R.string.forget_device_title)
-                            .setMessage(getString(R.string.forget_device_message, dev.name))
-                            .setPositiveButton(R.string.btn_delete) { _, _ ->
-                                service?.forgetDevice(dev.mac)
-                            }
-                            .setNegativeButton(R.string.btn_cancel, null)
-                            .show()
-                    }
-                }
-
-                row.addView(infoCol)
-                row.addView(btnForget)
-                pairedListContainer.addView(row)
             }
+
+            val btnForget = TextView(this).apply {
+                text = "✕"
+                setTextColor(0xFFFF8A80.toInt())
+                textSize = 18f
+                gravity = Gravity.CENTER
+                contentDescription = getString(R.string.forget_device_desc)
+                layoutParams = LinearLayout.LayoutParams(iconBtnSize, iconBtnSize)
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle(R.string.forget_device_title)
+                        .setMessage(getString(R.string.forget_device_message, dev.name))
+                        .setPositiveButton(R.string.btn_delete) { _, _ ->
+                            service?.forgetDevice(dev.mac)
+                        }
+                        .setNegativeButton(R.string.btn_cancel, null)
+                        .show()
+                }
+            }
+
+            row.addView(infoCol)
+            row.addView(btnPin)
+            row.addView(btnForget)
+            pairedListContainer.addView(row)
         }
     }
 

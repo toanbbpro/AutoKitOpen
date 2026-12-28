@@ -11,6 +11,36 @@ internal fun resolveNightMode(mode: Int, systemNight: Boolean): Boolean = when (
     else -> false
 }
 
+internal fun resolveAutoConnectMac(
+    mode: Int,
+    preferredMac: String,
+    lastMac: String,
+    pairedMacs: List<String>
+): String? = when (mode) {
+    AudioSettings.AUTO_CONNECT_OFF -> null
+    AudioSettings.AUTO_CONNECT_PINNED -> {
+        val pref = preferredMac.trim()
+        if (pref.isEmpty()) {
+            null
+        } else if (pairedMacs.isEmpty()) {
+            pref
+        } else {
+            pairedMacs.firstOrNull { it.equals(pref, ignoreCase = true) }
+        }
+    }
+    else -> {
+        val last = lastMac.trim()
+        if (last.isNotEmpty()) {
+            pairedMacs.firstOrNull { it.equals(last, ignoreCase = true) }
+                ?: if (pairedMacs.size == 1) pairedMacs[0] else null
+        } else if (pairedMacs.size == 1) {
+            pairedMacs[0]
+        } else {
+            null
+        }
+    }
+}
+
 class AudioSettings(context: Context) {
     companion object {
         private const val PREFS_NAME = "autokit_open_settings"
@@ -42,6 +72,16 @@ class AudioSettings(context: Context) {
         const val NIGHT_OFF = 0
         const val NIGHT_ON = 1
         const val NIGHT_SYSTEM = 2
+
+        const val WALLPAPER_BLACK = 0
+        const val WALLPAPER_CYBER_GRID = 1
+        const val WALLPAPER_CIRCUIT_HUD = 2
+        const val WALLPAPER_CARBON_TECH = 3
+        const val WALLPAPER_AURORA_DARK = 4
+
+        const val AUTO_CONNECT_LAST = 0
+        const val AUTO_CONNECT_PINNED = 1
+        const val AUTO_CONNECT_OFF = 2
 
         val MIC_SOURCES = intArrayOf(
             MediaRecorder.AudioSource.MIC,                 // 1 (default)
@@ -156,6 +196,30 @@ class AudioSettings(context: Context) {
         get() = prefs.getInt("nightMode", NIGHT_OFF)
         set(v) = prefs.edit().putInt("nightMode", v).apply()
 
+    var wallpaper: Int
+        get() = prefs.getInt("wallpaper", WALLPAPER_CYBER_GRID).coerceIn(WALLPAPER_BLACK, WALLPAPER_AURORA_DARK)
+        set(v) = prefs.edit().putInt("wallpaper", v.coerceIn(WALLPAPER_BLACK, WALLPAPER_AURORA_DARK)).apply()
+
+    var autoConnectMode: Int
+        get() = prefs.getInt("autoConnectMode", AUTO_CONNECT_LAST).coerceIn(AUTO_CONNECT_LAST, AUTO_CONNECT_OFF)
+        set(v) = prefs.edit().putInt("autoConnectMode", v.coerceIn(AUTO_CONNECT_LAST, AUTO_CONNECT_OFF)).apply()
+
+    var preferredDeviceMac: String
+        get() = prefs.getString("preferredDeviceMac", "") ?: ""
+        set(v) = prefs.edit().putString("preferredDeviceMac", v.trim()).apply()
+
+    var preferredDeviceName: String
+        get() = prefs.getString("preferredDeviceName", "") ?: ""
+        set(v) = prefs.edit().putString("preferredDeviceName", v.trim()).apply()
+
+    var lastConnectedMac: String
+        get() = prefs.getString("lastConnectedMac", "") ?: ""
+        set(v) = prefs.edit().putString("lastConnectedMac", v.trim()).apply()
+
+    var lastConnectedName: String
+        get() = prefs.getString("lastConnectedName", "") ?: ""
+        set(v) = prefs.edit().putString("lastConnectedName", v.trim()).apply()
+
     fun isNightActive(): Boolean {
         val sysNight = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -188,5 +252,5 @@ class AudioSettings(context: Context) {
             "frameMs=$micFrameMs, debounceMs=$stopDebounceMs, " +
             "micType=${if (micType == MIC_BOX) "box" else "car"}, " +
             "wifi=${if (wifiBand == WIFI_24G) "2.4G" else "5G"}, " +
-            "res=$resolution, dpi=$dpi, fit=$videoFit, night=$nightMode, fps=$fps, delay=$mediaDelayMs, vol=$mediaVolume/$voiceVolume, perf=$showPerfOverlay, raiseCall=$raiseOnCall"
+            "res=$resolution, dpi=$dpi, fit=$videoFit, night=$nightMode, fps=$fps, delay=$mediaDelayMs, vol=$mediaVolume/$voiceVolume, perf=$showPerfOverlay, raiseCall=$raiseOnCall, wp=$wallpaper, autoConn=$autoConnectMode"
 }
