@@ -17,6 +17,7 @@ class H264Decoder(
         private const val TAG = "H264Decoder"
         private const val MIME_AVC = "video/avc"
         private const val MAX_QUEUE_FRAMES = 30
+        private const val KEYFRAME_RETRY_MS = 1000L
         private const val NAL_IDR = 5
         private const val NAL_SPS = 7
         private const val NAL_PPS = 8
@@ -50,13 +51,23 @@ class H264Decoder(
         }
     }
 
-    private data class VideoFrame(val width: Int, val height: Int, val data: ByteArray, val isConfig: Boolean = false)
+    private data class VideoFrame(
+        val width: Int,
+        val height: Int,
+        val data: ByteArray,
+        val isConfig: Boolean = false,
+        val isIdr: Boolean = false,
+        val isPreview: Boolean = false
+    )
 
     private val queue = LinkedBlockingQueue<VideoFrame>()
     private val running = AtomicBoolean(false)
     private val droppedFrames = AtomicInteger(0)
     private val surfaceChangedFlag = AtomicBoolean(false)
+    private val resetCodecFlag = AtomicBoolean(false)
+    private val awaitingKeyframe = AtomicBoolean(true)
     private val resumeRequestedAtMs = AtomicLong(-1L)
+    private val lastKeyframeRequestMs = AtomicLong(0L)
 
     @Volatile
     private var surface: Surface? = null
@@ -82,6 +93,27 @@ class H264Decoder(
 
     private var decoderThread: Thread? = null
 
+    private fun requestKeyframeThrottled(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val prev = lastKeyframeRequestMs.get()
+        if (force || now - prev >= KEYFRAME_RETRY_MS) {
+            if (lastKeyframeRequestMs.compareAndSet(prev, now) || force) {
+                if (force) lastKeyframeRequestMs.set(now)
+                onRequestKeyframe()
+            }
+        }
+    }
+
+    fun resetSession() {
+        queue.clear()
+        cachedCsd = null
+        cachedIdr = null
+        awaitingKeyframe.set(true)
+        resetCodecFlag.set(true)
+        lastKeyframeRequestMs.set(0L)
+        FileLogger.i(TAG, "Decoder session reset")
+    }
+
     fun setSurface(newSurface: Surface?) {
         val old = surface
         if (newSurface === old) return
@@ -91,16 +123,18 @@ class H264Decoder(
             FileLogger.i(TAG, "Surface attached (cachedCsd=${cachedCsd != null}, cachedIdr=${cachedIdr != null})")
             resumeRequestedAtMs.set(System.currentTimeMillis())
             queue.clear()
-            // Prime immediately with cached SPS/PPS + last IDR so screen paints fast
+            // Stay in awaitingKeyframe=true so no live P-frames are decoded on top of stale cachedIdr
+            awaitingKeyframe.set(true)
             val w = lastWidth
             val h = lastHeight
-            cachedCsd?.let { queue.offer(VideoFrame(w, h, it, isConfig = true)) }
-            cachedIdr?.let { queue.offer(VideoFrame(w, h, it, isConfig = false)) }
+            cachedCsd?.let { queue.offer(VideoFrame(w, h, it, isConfig = true, isPreview = true)) }
+            cachedIdr?.let { queue.offer(VideoFrame(w, h, it, isConfig = false, isIdr = true, isPreview = true)) }
             ensureRunning()
-            onRequestKeyframe()
+            requestKeyframeThrottled(force = true)
         } else {
             FileLogger.i(TAG, "Surface detached -> releasing codec immediately")
             queue.clear()
+            awaitingKeyframe.set(true)
         }
     }
 
@@ -124,11 +158,46 @@ class H264Decoder(
 
         if (surface == null) return
         ensureRunning()
-        if (queue.size >= MAX_QUEUE_FRAMES) {
-            queue.poll()
-            droppedFrames.incrementAndGet()
+
+        if (hasCsd && !hasIdr) {
+            queue.offer(VideoFrame(width, height, data, isConfig = true))
+            return
         }
-        queue.offer(VideoFrame(width, height, data))
+
+        if (awaitingKeyframe.get()) {
+            if (!hasIdr) {
+                requestKeyframeThrottled()
+                return
+            }
+            awaitingKeyframe.set(false)
+            if (!hasCsd) {
+                cachedCsd?.let { queue.offer(VideoFrame(width, height, it, isConfig = true)) }
+            }
+            queue.offer(VideoFrame(width, height, data, isIdr = true))
+            return
+        }
+
+        if (queue.size >= MAX_QUEUE_FRAMES) {
+            if (hasIdr) {
+                val dropped = queue.size
+                queue.clear()
+                droppedFrames.addAndGet(dropped)
+                if (!hasCsd) {
+                    cachedCsd?.let { queue.offer(VideoFrame(width, height, it, isConfig = true)) }
+                }
+                queue.offer(VideoFrame(width, height, data, isIdr = true))
+                return
+            }
+            val dropped = queue.size + 1
+            queue.clear()
+            droppedFrames.addAndGet(dropped)
+            awaitingKeyframe.set(true)
+            FileLogger.w(TAG, "Video queue overflow ($dropped frames dropped) -> awaiting IDR & requesting CMD_FRAME")
+            requestKeyframeThrottled()
+            return
+        }
+
+        queue.offer(VideoFrame(width, height, data, isIdr = hasIdr))
     }
 
     fun stop() {
@@ -142,6 +211,8 @@ class H264Decoder(
         queue.clear()
         cachedCsd = null
         cachedIdr = null
+        awaitingKeyframe.set(true)
+        resetCodecFlag.set(false)
     }
 
     private fun ensureRunning() {
@@ -157,6 +228,19 @@ class H264Decoder(
             var lastDropped = droppedFrames.get()
             var ptsUs = 0L
 
+            fun drainOutputs(c: MediaCodec) {
+                var outIdx = c.dequeueOutputBuffer(bufferInfo, 0L)
+                while (outIdx >= 0) {
+                    c.releaseOutputBuffer(outIdx, true)
+                    renderedCount++
+                    val reqMs = resumeRequestedAtMs.getAndSet(-1L)
+                    if (reqMs > 0L) {
+                        FileLogger.i(TAG, "Resume render latency=${System.currentTimeMillis() - reqMs}ms")
+                    }
+                    outIdx = c.dequeueOutputBuffer(bufferInfo, 0L)
+                }
+            }
+
             while (running.get()) {
                 try {
                     val frame = queue.poll(50, TimeUnit.MILLISECONDS)
@@ -171,7 +255,14 @@ class H264Decoder(
                             FileLogger.i(TAG, "MediaCodec released while backgrounded")
                         }
                         surfaceChangedFlag.set(false)
+                        resetCodecFlag.set(false)
                         continue
+                    }
+
+                    if (resetCodecFlag.getAndSet(false)) {
+                        releaseCodec(codec)
+                        codec = null
+                        activeSurface = null
                     }
 
                     if (surfaceChangedFlag.getAndSet(false) && activeSurface !== targetSurface) {
@@ -180,12 +271,20 @@ class H264Decoder(
                         activeSurface = null
                     }
 
-                    if (frame == null) continue
+                    if (frame == null) {
+                        codec?.let { drainOutputs(it) }
+                        continue
+                    }
 
                     val sizeChanged = frame.width > 0 && frame.height > 0 &&
                         (frame.width != configuredW || frame.height != configuredH)
 
                     if (codec == null || activeSurface !== targetSurface || sizeChanged) {
+                        if (!frame.isConfig && !frame.isIdr) {
+                            awaitingKeyframe.set(true)
+                            requestKeyframeThrottled()
+                            continue
+                        }
                         releaseCodec(codec)
                         codec = null
                         activeSurface = null
@@ -198,22 +297,36 @@ class H264Decoder(
                         statsW = w
                         statsH = h
                         if (codec == null) {
-                            onRequestKeyframe()
+                            awaitingKeyframe.set(true)
+                            requestKeyframeThrottled()
                             Thread.sleep(200L)
                             continue
                         }
                     }
 
                     val activeCodec = codec ?: continue
-                    val inIdx = activeCodec.dequeueInputBuffer(10_000L)
+                    drainOutputs(activeCodec)
+                    var inIdx = activeCodec.dequeueInputBuffer(10_000L)
+                    var retries = 0
+                    while (inIdx < 0 && retries < 4 && running.get()) {
+                        drainOutputs(activeCodec)
+                        inIdx = activeCodec.dequeueInputBuffer(15_000L)
+                        retries++
+                    }
+
                     if (inIdx >= 0) {
                         val inBuf = activeCodec.getInputBuffer(inIdx)
                         if (inBuf != null) {
                             inBuf.clear()
                             if (frame.data.size > inBuf.capacity()) {
-                                FileLogger.w(TAG, "Frame too big (${frame.data.size} > ${inBuf.capacity()}), dropping")
+                                FileLogger.w(TAG, "Frame too big (${frame.data.size} > ${inBuf.capacity()}), dropping & requesting IDR")
                                 activeCodec.queueInputBuffer(inIdx, 0, 0, ptsUs, 0)
                                 droppedFrames.incrementAndGet()
+                                if (!frame.isPreview) {
+                                    awaitingKeyframe.set(true)
+                                    queue.clear()
+                                    requestKeyframeThrottled()
+                                }
                             } else {
                                 inBuf.put(frame.data)
                                 val flags = if (frame.isConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
@@ -223,18 +336,15 @@ class H264Decoder(
                         }
                     } else {
                         droppedFrames.incrementAndGet()
+                        if (!frame.isPreview) {
+                            FileLogger.w(TAG, "Input buffer timeout -> dropping frame, awaiting IDR & requesting CMD_FRAME")
+                            awaitingKeyframe.set(true)
+                            queue.clear()
+                            requestKeyframeThrottled()
+                        }
                     }
 
-                    var outIdx = activeCodec.dequeueOutputBuffer(bufferInfo, 0L)
-                    while (outIdx >= 0) {
-                        activeCodec.releaseOutputBuffer(outIdx, true)
-                        renderedCount++
-                        val reqMs = resumeRequestedAtMs.getAndSet(-1L)
-                        if (reqMs > 0L) {
-                            FileLogger.i(TAG, "Resume render latency=${System.currentTimeMillis() - reqMs}ms")
-                        }
-                        outIdx = activeCodec.dequeueOutputBuffer(bufferInfo, 0L)
-                    }
+                    drainOutputs(activeCodec)
 
                     val now = System.currentTimeMillis()
                     if (now - lastStatsMs >= 5000L) {
@@ -259,7 +369,9 @@ class H264Decoder(
                     releaseCodec(codec)
                     codec = null
                     activeSurface = null
-                    onRequestKeyframe()
+                    awaitingKeyframe.set(true)
+                    queue.clear()
+                    requestKeyframeThrottled(force = true)
                 }
             }
 

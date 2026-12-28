@@ -521,6 +521,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 val name = info?.let { Protocol.phoneTypeName(it.phoneType) } ?: "Unknown"
                 FileLogger.i(TAG, "MSG_PLUGGED: type=$name wifi=${info?.wifi}")
                 phonePlugged = true
+                h264Decoder.resetSession()
                 micGate.setStopDebounceMs(settings.stopDebounceMs.toLong())
                 audioPlayer.startSession()
                 micCapture.startSession()
@@ -530,6 +531,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
             Protocol.MSG_UNPLUGGED -> {
                 FileLogger.i(TAG, "MSG_UNPLUGGED")
                 phonePlugged = false
+                h264Decoder.resetSession()
                 mainHandler.post { releaseMediaSession() }
                 micGate.reset()
                 micCapture.stopSession()
