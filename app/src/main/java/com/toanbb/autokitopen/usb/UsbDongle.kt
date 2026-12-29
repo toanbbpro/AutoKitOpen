@@ -48,7 +48,6 @@ class UsbDongle(
         private const val WRITE_TIMEOUT_MS = 1000
         private const val MAX_QUEUED_MIC = 10
         private const val HEARTBEAT_INTERVAL_MS = 2000L
-        private const val WIFI_CONNECT_DELAY_MS = 1000L
     }
 
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -223,12 +222,12 @@ class UsbDongle(
             TAG,
             "Opened dongle ${device.deviceName}, inEp=${inEp.address}(max=${inEp.maxPacketSize}), outEp=${outEp.address}(max=${outEp.maxPacketSize})"
         )
-        listener.onDongleConnected(device.deviceName)
 
         startWriteThread()
         startReadThread()
         sendInitSequence()
         startHeartbeatThread()
+        listener.onDongleConnected(device.deviceName)
     }
 
     private fun sendInitSequence() {
@@ -256,23 +255,6 @@ class UsbDongle(
         send(Protocol.buildCommand(if (useCarMic) Protocol.CMD_MIC else Protocol.CMD_BOX_MIC))
         // Force audio over USB link instead of phone BT bypass
         send(Protocol.buildCommand(Protocol.CMD_AUDIO_TRANSFER_OFF))
-
-        val autoMode = settings?.autoConnectMode ?: AudioSettings.AUTO_CONNECT_LAST
-        val hasSpecificTarget = when (autoMode) {
-            AudioSettings.AUTO_CONNECT_OFF -> true
-            AudioSettings.AUTO_CONNECT_PINNED -> !settings?.preferredDeviceMac.isNullOrBlank()
-            else -> !settings?.lastConnectedMac.isNullOrBlank()
-        }
-        if (!hasSpecificTarget) {
-            mainHandler.postDelayed({
-                if (running.get()) {
-                    FileLogger.i(TAG, "Sending CMD_WIFI_CONNECT (1002)")
-                    send(Protocol.buildCommand(Protocol.CMD_WIFI_CONNECT))
-                }
-            }, WIFI_CONNECT_DELAY_MS)
-        } else {
-            FileLogger.i(TAG, "Skipping generic CMD_WIFI_CONNECT (autoConnectMode=$autoMode)")
-        }
     }
 
     fun send(packet: ByteArray, isMic: Boolean = false) {

@@ -11,34 +11,33 @@ internal fun resolveNightMode(mode: Int, systemNight: Boolean): Boolean = when (
     else -> false
 }
 
-internal fun resolveAutoConnectMac(
+internal sealed class InitialWirelessAction {
+    object WifiConnect : InitialWirelessAction()
+    object WifiPair : InitialWirelessAction()
+    object WaitForPairedList : InitialWirelessAction()
+    data class ConnectMac(val mac: String) : InitialWirelessAction()
+}
+
+internal fun resolveInitialWirelessAction(
     mode: Int,
     preferredMac: String,
-    lastMac: String,
-    pairedMacs: List<String>
-): String? = when (mode) {
-    AudioSettings.AUTO_CONNECT_OFF -> null
+    pairedMacs: List<String>,
+    pairedListReceived: Boolean
+): InitialWirelessAction = when (mode) {
+    AudioSettings.AUTO_CONNECT_OFF -> InitialWirelessAction.WifiPair
     AudioSettings.AUTO_CONNECT_PINNED -> {
         val pref = preferredMac.trim()
         if (pref.isEmpty()) {
-            null
-        } else if (pairedMacs.isEmpty()) {
-            pref
+            InitialWirelessAction.WifiConnect
+        } else if (!pairedListReceived) {
+            InitialWirelessAction.WaitForPairedList
         } else {
-            pairedMacs.firstOrNull { it.equals(pref, ignoreCase = true) }
+            val matched = pairedMacs.firstOrNull { it.equals(pref, ignoreCase = true) }
+            if (matched != null) InitialWirelessAction.ConnectMac(matched)
+            else InitialWirelessAction.WifiPair
         }
     }
-    else -> {
-        val last = lastMac.trim()
-        if (last.isNotEmpty()) {
-            pairedMacs.firstOrNull { it.equals(last, ignoreCase = true) }
-                ?: if (pairedMacs.size == 1) pairedMacs[0] else null
-        } else if (pairedMacs.size == 1) {
-            pairedMacs[0]
-        } else {
-            null
-        }
-    }
+    else -> InitialWirelessAction.WifiConnect
 }
 
 class AudioSettings(context: Context) {

@@ -25,7 +25,8 @@ import android.view.Surface
 import com.toanbb.autokitopen.R
 import com.toanbb.autokitopen.audio.AudioPlayer
 import com.toanbb.autokitopen.audio.AudioSettings
-import com.toanbb.autokitopen.audio.resolveAutoConnectMac
+import com.toanbb.autokitopen.audio.InitialWirelessAction
+import com.toanbb.autokitopen.audio.resolveInitialWirelessAction
 import com.toanbb.autokitopen.audio.MicCapture
 import com.toanbb.autokitopen.audio.MicGate
 import com.toanbb.autokitopen.log.FileLogger
@@ -47,6 +48,10 @@ class AutoKitService : Service(), UsbDongle.Listener {
         private const val NOTIF_ID = 1001
         private const val UPDATE_NOTIF_ID = 1002
         private const val ACTION_HY_MEDIA_BUTTON = "hy.intent.action.MEDIA_BUTTON"
+        private const val INIT_WIRELESS_DELAY_MS = 1000L
+        private const val PINNED_LIST_TIMEOUT_MS = 3000L
+        private const val PAIR_FALLBACK_DELAY_MS = 15000L
+        private const val UNPLUG_PAIR_DELAY_MS = 1000L
     }
 
     enum class State(val labelRes: Int) {
@@ -92,10 +97,38 @@ class AutoKitService : Service(), UsbDongle.Listener {
     private var videoW = 0
     @Volatile
     private var videoH = 0
+    @Volatile
     private var phonePlugged = false
-    private var autoConnectAttempted = false
+    @Volatile
+    private var phoneBtActive = false
+    private var pairedListReceived = false
+    private var initDelayElapsed = false
+    private var initialWirelessDispatched = false
+    private var wifiPairSentInIdle = false
+    private var connectedDongleName: String = ""
     private var activeBtMac: String = ""
     private var activeBtName: String = ""
+
+    private val initWirelessRunnable = Runnable {
+        initDelayElapsed = true
+        dispatchInitialWirelessAction(forceTimeout = false)
+    }
+
+    private val pinnedListTimeoutRunnable = Runnable {
+        dispatchInitialWirelessAction(forceTimeout = true)
+    }
+
+    private val pairFallbackRunnable = Runnable {
+        if (usbDongle.isConnected() && !phonePlugged && !phoneBtActive) {
+            enterPairingMode("timeout")
+        }
+    }
+
+    private val unplugPairRunnable = Runnable {
+        if (usbDongle.isConnected() && !phonePlugged && !phoneBtActive) {
+            enterPairingMode("unplugged")
+        }
+    }
     @Volatile
     private var pairedDevices: List<Protocol.PairedDevice> = emptyList()
     @Volatile
@@ -186,6 +219,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     override fun onDestroy() {
         FileLogger.i(TAG, "Service onDestroy")
         mainHandler.removeCallbacks(statsRunnable)
+        cancelWirelessTimers()
         releaseMediaSession()
         unregisterMediaButtonReceiver()
         unregisterWifiReceiver()
@@ -216,11 +250,18 @@ class AutoKitService : Service(), UsbDongle.Listener {
     fun connectToDevice(mac: String, name: String) {
         if (!usbDongle.isConnected()) return
         FileLogger.i(TAG, "Manual connect requested: $name ($mac)")
-        autoConnectAttempted = true
         settings.lastConnectedMac = mac
         if (name.isNotBlank()) settings.lastConnectedName = name
-        usbDongle.send(Protocol.buildConnectBtAddress(mac))
-        updateState(State.DONGLE_CONNECTED, getString(R.string.state_connecting_to, name))
+        runOnMain {
+            if (!usbDongle.isConnected()) return@runOnMain
+            cancelWirelessTimers()
+            initialWirelessDispatched = true
+            wifiPairSentInIdle = false
+            phoneBtActive = false
+            usbDongle.send(Protocol.buildConnectBtAddress(mac))
+            updateState(State.DONGLE_CONNECTED, getString(R.string.state_connecting_to, name))
+            mainHandler.postDelayed(pairFallbackRunnable, PAIR_FALLBACK_DELAY_MS)
+        }
     }
 
     fun forgetDevice(mac: String) {
@@ -487,17 +528,38 @@ class AutoKitService : Service(), UsbDongle.Listener {
     }
 
     override fun onDongleConnected(deviceName: String) {
-        autoConnectAttempted = false
+        phonePlugged = false
+        phoneBtActive = false
+        connectedDongleName = deviceName
+        runOnMain {
+            cancelWirelessTimers()
+            pairedListReceived = false
+            initDelayElapsed = false
+            initialWirelessDispatched = false
+            wifiPairSentInIdle = false
+            if (usbDongle.isConnected() && !phonePlugged && !phoneBtActive) {
+                mainHandler.postDelayed(initWirelessRunnable, INIT_WIRELESS_DELAY_MS)
+                mainHandler.postDelayed(pinnedListTimeoutRunnable, PINNED_LIST_TIMEOUT_MS)
+            }
+        }
         updateState(State.DONGLE_CONNECTED, getString(R.string.state_dongle_connected_detail, deviceName))
     }
 
     override fun onSessionStopped(reason: String) {
         phonePlugged = false
-        autoConnectAttempted = false
+        phoneBtActive = false
+        connectedDongleName = ""
         activeBtMac = ""
         activeBtName = ""
         pairedDevices = emptyList()
         dongleBtName = null
+        runOnMain {
+            cancelWirelessTimers()
+            pairedListReceived = false
+            initDelayElapsed = false
+            initialWirelessDispatched = false
+            wifiPairSentInIdle = false
+        }
         notifyPairedDevices()
         releaseMediaSession()
         micGate.reset()
@@ -545,7 +607,12 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 val name = info?.let { Protocol.phoneTypeName(it.phoneType) } ?: "Unknown"
                 FileLogger.i(TAG, "MSG_PLUGGED: type=$name wifi=${info?.wifi}")
                 phonePlugged = true
-                autoConnectAttempted = true
+                phoneBtActive = false
+                mainHandler.post {
+                    initialWirelessDispatched = true
+                    wifiPairSentInIdle = false
+                    cancelWirelessTimers()
+                }
                 if (activeBtMac.isNotBlank()) {
                     settings.lastConnectedMac = activeBtMac
                     if (activeBtName.isNotBlank()) settings.lastConnectedName = activeBtName
@@ -560,6 +627,12 @@ class AutoKitService : Service(), UsbDongle.Listener {
             Protocol.MSG_UNPLUGGED -> {
                 FileLogger.i(TAG, "MSG_UNPLUGGED")
                 phonePlugged = false
+                phoneBtActive = false
+                mainHandler.post {
+                    wifiPairSentInIdle = false
+                    cancelWirelessTimers()
+                    mainHandler.postDelayed(unplugPairRunnable, UNPLUG_PAIR_DELAY_MS)
+                }
                 h264Decoder.resetSession()
                 mainHandler.post { releaseMediaSession() }
                 micGate.reset()
@@ -573,6 +646,19 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 when (cmd) {
                     Protocol.CMD_START_RECORD_AUDIO -> micGate.setRecordCmdActive(true)
                     Protocol.CMD_STOP_RECORD_AUDIO -> micGate.setRecordCmdActive(false)
+                    Protocol.CMD_BT_PAIR_START, Protocol.CMD_BT_CONNECTED -> {
+                        phoneBtActive = true
+                        mainHandler.post { cancelWirelessTimers() }
+                    }
+                    Protocol.CMD_BT_DISCONNECTED -> {
+                        if (!phonePlugged) phoneBtActive = false
+                    }
+                    Protocol.CMD_DEVICE_NOT_FOUND, Protocol.CMD_CONNECT_DEVICE_FAILED -> {
+                        if (!phonePlugged) {
+                            phoneBtActive = false
+                            mainHandler.post { enterPairingMode(Protocol.commandName(cmd)) }
+                        }
+                    }
                 }
             }
             Protocol.MSG_OPEN -> {
@@ -596,7 +682,29 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 FileLogger.i(TAG, "BluetoothPairedList (${parsed.size} devices): $text")
                 pairedDevices = parsed
                 notifyPairedDevices()
-                maybeAutoConnect(parsed)
+                mainHandler.post {
+                    if (!pairedListReceived) {
+                        pairedListReceived = true
+                        if (initDelayElapsed && !initialWirelessDispatched) {
+                            dispatchInitialWirelessAction(forceTimeout = false)
+                        }
+                    }
+                }
+            }
+            Protocol.MSG_BT_CONNECTED -> {
+                val text = String(payload, StandardCharsets.UTF_8).trim('\u0000', ' ', '\n', '\r')
+                FileLogger.i(TAG, "BluetoothConnected: $text")
+                phoneBtActive = true
+                mainHandler.post { cancelWirelessTimers() }
+            }
+            Protocol.MSG_BT_CONNECT_START,
+            Protocol.MSG_BT_LISTEN -> {
+                val text = String(payload, StandardCharsets.UTF_8).trim('\u0000', ' ', '\n', '\r')
+                FileLogger.i(TAG, "${Protocol.messageTypeName(header.type)}: $text")
+            }
+            Protocol.MSG_BT_DISCONNECT -> {
+                FileLogger.i(TAG, "BluetoothDisconnect")
+                if (!phonePlugged) phoneBtActive = false
             }
             Protocol.MSG_BOX_SETTINGS -> {
                 val text = String(payload, StandardCharsets.UTF_8).trim('\u0000', ' ', '\n', '\r')
@@ -630,25 +738,76 @@ class AutoKitService : Service(), UsbDongle.Listener {
         }
     }
 
-    private fun maybeAutoConnect(devices: List<Protocol.PairedDevice>) {
-        if (phonePlugged || autoConnectAttempted || devices.isEmpty()) return
-        val mode = settings.autoConnectMode
-        val targetMac = resolveAutoConnectMac(
-            mode = mode,
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+    }
+
+    private fun cancelWirelessTimers() {
+        mainHandler.removeCallbacks(initWirelessRunnable)
+        mainHandler.removeCallbacks(pinnedListTimeoutRunnable)
+        mainHandler.removeCallbacks(pairFallbackRunnable)
+        mainHandler.removeCallbacks(unplugPairRunnable)
+    }
+
+    private fun dispatchInitialWirelessAction(forceTimeout: Boolean) {
+        if (initialWirelessDispatched || !usbDongle.isConnected() || phonePlugged || phoneBtActive) return
+        val action = resolveInitialWirelessAction(
+            mode = settings.autoConnectMode,
             preferredMac = settings.preferredDeviceMac,
-            lastMac = settings.lastConnectedMac,
-            pairedMacs = devices.map { it.mac }
-        ) ?: return
-        val dev = devices.firstOrNull { it.mac.equals(targetMac, ignoreCase = true) }
-        val targetName = dev?.name ?: targetMac
-        autoConnectAttempted = true
-        mainHandler.postDelayed({
-            if (!phonePlugged && usbDongle.isConnected()) {
-                FileLogger.i(TAG, "Auto-connecting (mode=$mode) to $targetName ($targetMac)")
+            pairedMacs = pairedDevices.map { it.mac },
+            pairedListReceived = pairedListReceived || forceTimeout
+        )
+        when (action) {
+            InitialWirelessAction.WaitForPairedList -> {
+                FileLogger.i(TAG, "Waiting for paired device list before connecting pinned device")
+            }
+            InitialWirelessAction.WifiConnect -> {
+                initialWirelessDispatched = true
+                mainHandler.removeCallbacks(pinnedListTimeoutRunnable)
+                FileLogger.i(TAG, "Sending CMD_WIFI_CONNECT (1002)")
+                usbDongle.send(Protocol.buildCommand(Protocol.CMD_WIFI_CONNECT))
+                mainHandler.postDelayed(pairFallbackRunnable, PAIR_FALLBACK_DELAY_MS)
+            }
+            InitialWirelessAction.WifiPair -> {
+                initialWirelessDispatched = true
+                mainHandler.removeCallbacks(pinnedListTimeoutRunnable)
+                enterPairingMode("init")
+            }
+            is InitialWirelessAction.ConnectMac -> {
+                initialWirelessDispatched = true
+                mainHandler.removeCallbacks(pinnedListTimeoutRunnable)
+                val targetMac = action.mac
+                val targetName = pairedDevices.firstOrNull { it.mac.equals(targetMac, ignoreCase = true) }?.name
+                    ?: settings.preferredDeviceName.ifBlank { targetMac }
+                FileLogger.i(TAG, "Auto-connecting pinned device: $targetName ($targetMac)")
                 usbDongle.send(Protocol.buildConnectBtAddress(targetMac))
                 updateState(State.DONGLE_CONNECTED, getString(R.string.state_connecting_to, targetName))
+                mainHandler.postDelayed(pairFallbackRunnable, PAIR_FALLBACK_DELAY_MS)
             }
-        }, 500L)
+        }
+    }
+
+    private fun enterPairingMode(reason: String) {
+        if (!usbDongle.isConnected() || phonePlugged || phoneBtActive) return
+        initialWirelessDispatched = true
+        mainHandler.removeCallbacks(initWirelessRunnable)
+        mainHandler.removeCallbacks(pinnedListTimeoutRunnable)
+        mainHandler.removeCallbacks(pairFallbackRunnable)
+        if (!wifiPairSentInIdle) {
+            wifiPairSentInIdle = true
+            FileLogger.i(TAG, "Entering pairing mode CMD_WIFI_PAIR (1012), reason=$reason")
+            usbDongle.send(Protocol.buildCommand(Protocol.CMD_WIFI_PAIR))
+        }
+        if (currentState == State.DONGLE_CONNECTED) {
+            val readyDetail = if (connectedDongleName.isNotBlank()) {
+                getString(R.string.state_dongle_connected_detail, connectedDongleName)
+            } else {
+                getString(State.DONGLE_CONNECTED.labelRes)
+            }
+            if (currentDetail != readyDetail) {
+                updateState(State.DONGLE_CONNECTED, readyDetail)
+            }
+        }
     }
 
     private fun handleAudioCommand(pkt: Protocol.AudioPacket.Command) {

@@ -147,4 +147,16 @@ class ProtocolTest {
         val json = String(pkt.copyOfRange(16, 16 + hdr.length), Charsets.US_ASCII)
         assertTrue(json.contains("\"mediaDelay\":500"))
     }
+
+    @Test
+    fun bluetoothStateMessageNames() {
+        assertEquals(0x23, Protocol.MSG_BT_CONNECT_START)
+        assertEquals(0x24, Protocol.MSG_BT_CONNECTED)
+        assertEquals(0x25, Protocol.MSG_BT_DISCONNECT)
+        assertEquals(0x26, Protocol.MSG_BT_LISTEN)
+        assertEquals("BluetoothConnectStart", Protocol.messageTypeName(Protocol.MSG_BT_CONNECT_START))
+        assertEquals("BluetoothConnected", Protocol.messageTypeName(Protocol.MSG_BT_CONNECTED))
+        assertEquals("BluetoothDisconnect", Protocol.messageTypeName(Protocol.MSG_BT_DISCONNECT))
+        assertEquals("BluetoothListen", Protocol.messageTypeName(Protocol.MSG_BT_LISTEN))
+    }
 }

@@ -34,6 +34,10 @@ object Protocol {
     const val MSG_HICAR_LINK = 0x18
     const val MSG_BOX_SETTINGS = 0x19
     const val MSG_FORGET_BT_ADDR = 0x22
+    const val MSG_BT_CONNECT_START = 0x23
+    const val MSG_BT_CONNECTED = 0x24
+    const val MSG_BT_DISCONNECT = 0x25
+    const val MSG_BT_LISTEN = 0x26
     const val MSG_MEDIA_DATA = 0x2A
     const val MSG_SEND_FILE = 0x99
     const val MSG_HEARTBEAT = 0xAA
@@ -267,6 +271,10 @@ object Protocol {
         MSG_HICAR_LINK -> "HiCarLink"
         MSG_BOX_SETTINGS -> "BoxSettings"
         MSG_FORGET_BT_ADDR -> "ForgetBtAddr"
+        MSG_BT_CONNECT_START -> "BluetoothConnectStart"
+        MSG_BT_CONNECTED -> "BluetoothConnected"
+        MSG_BT_DISCONNECT -> "BluetoothDisconnect"
+        MSG_BT_LISTEN -> "BluetoothListen"
         MSG_MEDIA_DATA -> "MediaData"
         MSG_SEND_FILE -> "SendFile"
         MSG_HEARTBEAT -> "HeartBeat"
