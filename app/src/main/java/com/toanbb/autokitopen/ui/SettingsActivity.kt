@@ -50,6 +50,7 @@ class SettingsActivity : Activity() {
     private lateinit var spResolution: Spinner
     private lateinit var spDpi: Spinner
     private lateinit var spVideoFit: Spinner
+    private lateinit var spVideoDecoder: Spinner
     private lateinit var spNightMode: Spinner
     private lateinit var spFps: Spinner
     private lateinit var tvMediaDelay: TextView
@@ -138,6 +139,7 @@ class SettingsActivity : Activity() {
         spResolution = findViewById(R.id.spResolution)
         spDpi = findViewById(R.id.spDpi)
         spVideoFit = findViewById(R.id.spVideoFit)
+        spVideoDecoder = findViewById(R.id.spVideoDecoder)
         spNightMode = findViewById(R.id.spNightMode)
         spFps = findViewById(R.id.spFps)
         tvMediaDelay = findViewById(R.id.tvMediaDelay)
@@ -277,23 +279,39 @@ class SettingsActivity : Activity() {
     }
 
     private fun launchSafeUpdateInstall(file: java.io.File) {
-        val openInstaller = {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
             try {
                 startActivity(UpdateManager.installIntent(this, file))
             } catch (t: Throwable) {
                 Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
             }
-        }
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            openInstaller()
             return
+        }
+        val finishAndOpenInstaller = {
+            if (bound) {
+                try {
+                    unbindService(connection)
+                } catch (_: Throwable) {
+                }
+                bound = false
+                service = null
+            }
+            stopService(Intent(this, AutoKitService::class.java))
+            try {
+                startActivity(UpdateManager.installIntent(this, file))
+                if (Build.VERSION.SDK_INT < 24) {
+                    finishAffinity()
+                }
+            } catch (t: Throwable) {
+                Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
+            }
         }
         val svc = service
         if (svc != null) {
-            svc.prepareForUpdate { openInstaller() }
+            svc.prepareForUpdate { finishAndOpenInstaller() }
         } else {
             stopService(Intent(this, AutoKitService::class.java))
-            handler.postDelayed({ openInstaller() }, 250L)
+            handler.postDelayed({ finishAndOpenInstaller() }, 250L)
         }
     }
 
@@ -346,6 +364,7 @@ class SettingsActivity : Activity() {
             }.toTypedArray()
         )
         bind(spVideoFit, arrayOf(getString(R.string.video_fit_stretch), getString(R.string.video_fit_aspect)))
+        bind(spVideoDecoder, arrayOf(getString(R.string.decoder_hardware), getString(R.string.decoder_software)))
         bind(spNightMode, arrayOf(getString(R.string.night_off), getString(R.string.night_on), getString(R.string.night_system)))
         bind(spFps, arrayOf("30 fps", "60 fps"))
         bind(
@@ -432,6 +451,7 @@ class SettingsActivity : Activity() {
         spResolution.setSelection(settings.resolution.coerceIn(0, 5))
         spDpi.setSelection(AudioSettings.DPI_OPTIONS.indexOf(settings.dpi).coerceAtLeast(1))
         spVideoFit.setSelection(settings.videoFit.coerceIn(0, 1))
+        spVideoDecoder.setSelection(settings.videoDecoder.coerceIn(0, 1))
         spNightMode.setSelection(settings.nightMode.coerceIn(0, 2))
         spFps.setSelection(if (settings.fps == 60) 1 else 0)
         val delayProg = ((settings.mediaDelayMs / 100) - 1).coerceIn(0, 9)
@@ -470,6 +490,7 @@ class SettingsActivity : Activity() {
         settings.resolution = spResolution.selectedItemPosition
         settings.dpi = AudioSettings.DPI_OPTIONS[spDpi.selectedItemPosition]
         settings.videoFit = spVideoFit.selectedItemPosition
+        settings.videoDecoder = spVideoDecoder.selectedItemPosition
         settings.nightMode = spNightMode.selectedItemPosition
         settings.fps = if (spFps.selectedItemPosition == 1) 60 else 30
         settings.mediaDelayMs = (sbMediaDelay.progress + 1) * 100

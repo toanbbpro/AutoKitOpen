@@ -48,6 +48,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
         private const val NOTIF_ID = 1001
         private const val UPDATE_NOTIF_ID = 1002
         private const val ACTION_HY_MEDIA_BUTTON = "hy.intent.action.MEDIA_BUTTON"
+        private const val INITIAL_SCAN_DELAY_MS = 350L
         private const val INIT_WIRELESS_DELAY_MS = 1000L
         private const val PINNED_LIST_TIMEOUT_MS = 3000L
         private const val PAIR_FALLBACK_DELAY_MS = 15000L
@@ -109,6 +110,10 @@ class AutoKitService : Service(), UsbDongle.Listener {
     private var connectedDongleName: String = ""
     private var activeBtMac: String = ""
     private var activeBtName: String = ""
+
+    private val initialScanRunnable = Runnable {
+        if (!updatingForInstall.get()) usbDongle.scanAndConnect()
+    }
 
     private val initWirelessRunnable = Runnable {
         initDelayElapsed = true
@@ -198,6 +203,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
                 usbDongle.send(Protocol.buildCommand(Protocol.CMD_FRAME))
             }
         }
+        h264Decoder.setPreferSoftware(settings.videoDecoder == AudioSettings.DECODER_SOFTWARE)
         usbDongle = UsbDongle(this, this)
         usbDongle.configure(settings, viewWidth, viewHeight)
         usbDongle.register()
@@ -212,8 +218,11 @@ class AutoKitService : Service(), UsbDongle.Listener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (updatingForInstall.get()) return START_NOT_STICKY
         usbDongle.configure(settings, viewWidth, viewHeight)
-        usbDongle.scanAndConnect()
-        return START_STICKY
+        mainHandler.removeCallbacks(initialScanRunnable)
+        if (!usbDongle.isConnected()) {
+            mainHandler.postDelayed(initialScanRunnable, INITIAL_SCAN_DELAY_MS)
+        }
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -221,6 +230,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     override fun onDestroy() {
         FileLogger.i(TAG, "Service onDestroy")
         mainHandler.removeCallbacks(statsRunnable)
+        mainHandler.removeCallbacks(initialScanRunnable)
         cancelWirelessTimers()
         releaseMediaSession()
         unregisterMediaButtonReceiver()
@@ -358,7 +368,10 @@ class AutoKitService : Service(), UsbDongle.Listener {
         if (!updatingForInstall.compareAndSet(false, true)) return
         FileLogger.i(TAG, "Preparing clean shutdown before app update")
         mainHandler.removeCallbacks(statsRunnable)
+        mainHandler.removeCallbacks(initialScanRunnable)
         cancelWirelessTimers()
+        unregisterMediaButtonReceiver()
+        unregisterWifiReceiver()
         mainHandler.post { releaseMediaSession() }
         Thread({
             try {
@@ -376,8 +389,8 @@ class AutoKitService : Service(), UsbDongle.Listener {
             } catch (_: Throwable) {
             }
             mainHandler.post {
-                stopSelf()
                 onReady()
+                stopSelf()
             }
         }, "UpdateTeardown").apply {
             isDaemon = true
@@ -403,6 +416,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
         audioPlayer.applyVolumes()
         audioPlayer.restartTracks()
         micCapture.restart()
+        h264Decoder.setPreferSoftware(settings.videoDecoder == AudioSettings.DECODER_SOFTWARE)
         if (usbDongle.isConnected()) {
             val useCarMic = settings.micType == AudioSettings.MIC_CAR
             usbDongle.send(Protocol.buildCommand(if (useCarMic) Protocol.CMD_MIC else Protocol.CMD_BOX_MIC))
@@ -896,9 +910,11 @@ class AutoKitService : Service(), UsbDongle.Listener {
     }
 
     private fun updateState(state: State, detail: String) {
+        if (updatingForInstall.get()) return
         currentState = state
         currentDetail = detail
         mainHandler.post {
+            if (updatingForInstall.get()) return@post
             uiCallback?.onStateChanged(state, detail)
             updateNotification(detail.replace('\n', ' '))
         }
@@ -946,6 +962,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     }
 
     private fun updateNotification(text: String) {
+        if (updatingForInstall.get()) return
         try {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_ID, buildNotification(text))

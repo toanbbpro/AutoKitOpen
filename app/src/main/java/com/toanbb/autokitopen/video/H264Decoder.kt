@@ -1,14 +1,30 @@
 package com.toanbb.autokitopen.video
 
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.view.Surface
 import com.toanbb.autokitopen.log.FileLogger
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+
+internal fun selectSoftwareAvcCodecName(codecNames: List<String>): String? {
+    val exact = codecNames.firstOrNull { it.equals("OMX.google.h264.decoder", ignoreCase = true) }
+    if (exact != null) return exact
+    val googleOrC2 = codecNames.firstOrNull {
+        val n = it.lowercase(java.util.Locale.ROOT)
+        n.startsWith("omx.google.") || n.startsWith("c2.android.")
+    }
+    if (googleOrC2 != null) return googleOrC2
+    return codecNames.firstOrNull {
+        val n = it.lowercase(java.util.Locale.ROOT)
+        !n.contains("allwinner") && (n.contains("soft") || n.contains("sw"))
+    }
+}
 
 class H264Decoder(
     private val onRequestKeyframe: () -> Unit
@@ -61,6 +77,7 @@ class H264Decoder(
     )
 
     private val queue = LinkedBlockingQueue<VideoFrame>()
+    private val detachSentinel = VideoFrame(0, 0, ByteArray(0))
     private val running = AtomicBoolean(false)
     private val droppedFrames = AtomicInteger(0)
     private val surfaceChangedFlag = AtomicBoolean(false)
@@ -69,6 +86,10 @@ class H264Decoder(
     private val resumeRequestedAtMs = AtomicLong(-1L)
     private val lastKeyframeRequestMs = AtomicLong(0L)
 
+    @Volatile
+    private var preferSoftware: Boolean = false
+    @Volatile
+    private var detachLatch: CountDownLatch? = null
     @Volatile
     private var surface: Surface? = null
     @Volatile
@@ -114,6 +135,14 @@ class H264Decoder(
         FileLogger.i(TAG, "Decoder session reset")
     }
 
+    fun setPreferSoftware(enabled: Boolean) {
+        if (preferSoftware == enabled) return
+        preferSoftware = enabled
+        resetCodecFlag.set(true)
+        awaitingKeyframe.set(true)
+        requestKeyframeThrottled(force = true)
+    }
+
     fun setSurface(newSurface: Surface?) {
         val old = surface
         if (newSurface === old) return
@@ -135,6 +164,16 @@ class H264Decoder(
             FileLogger.i(TAG, "Surface detached -> releasing codec immediately")
             queue.clear()
             awaitingKeyframe.set(true)
+            if (running.get() && Thread.currentThread() !== decoderThread) {
+                val latch = CountDownLatch(1)
+                detachLatch = latch
+                queue.offer(detachSentinel)
+                try {
+                    latch.await(1200L, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
         }
     }
 
@@ -228,9 +267,14 @@ class H264Decoder(
             var lastDropped = droppedFrames.get()
             var ptsUs = 0L
 
-            fun drainOutputs(c: MediaCodec) {
+            fun drainOutputs(c: MediaCodec, boundSurface: Surface?) {
                 var outIdx = c.dequeueOutputBuffer(bufferInfo, 0L)
                 while (outIdx >= 0) {
+                    val canRender = (boundSurface != null && surface === boundSurface && boundSurface.isValid)
+                    if (!canRender) {
+                        c.releaseOutputBuffer(outIdx, false)
+                        break
+                    }
                     c.releaseOutputBuffer(outIdx, true)
                     renderedCount++
                     val reqMs = resumeRequestedAtMs.getAndSet(-1L)
@@ -241,141 +285,151 @@ class H264Decoder(
                 }
             }
 
-            while (running.get()) {
-                try {
-                    val frame = queue.poll(50, TimeUnit.MILLISECONDS)
-                    val targetSurface = surface
-                    val targetValid = targetSurface != null && targetSurface.isValid
+            try {
+                while (running.get()) {
+                    try {
+                        val frame = queue.poll(50, TimeUnit.MILLISECONDS)
+                        val targetSurface = surface
+                        val targetValid = targetSurface != null && targetSurface.isValid
 
-                    if (!targetValid) {
-                        if (codec != null) {
+                        if (!targetValid) {
+                            if (codec != null) {
+                                releaseCodec(codec)
+                                codec = null
+                                activeSurface = null
+                                FileLogger.i(TAG, "MediaCodec released while backgrounded")
+                            }
+                            detachLatch?.countDown()
+                            detachLatch = null
+                            surfaceChangedFlag.set(false)
+                            resetCodecFlag.set(false)
+                            continue
+                        }
+
+                        if (frame === detachSentinel) {
+                            continue
+                        }
+
+                        if (resetCodecFlag.getAndSet(false)) {
                             releaseCodec(codec)
                             codec = null
                             activeSurface = null
-                            FileLogger.i(TAG, "MediaCodec released while backgrounded")
                         }
-                        surfaceChangedFlag.set(false)
-                        resetCodecFlag.set(false)
-                        continue
-                    }
 
-                    if (resetCodecFlag.getAndSet(false)) {
-                        releaseCodec(codec)
-                        codec = null
-                        activeSurface = null
-                    }
+                        if (surfaceChangedFlag.getAndSet(false) && activeSurface !== targetSurface) {
+                            releaseCodec(codec)
+                            codec = null
+                            activeSurface = null
+                        }
 
-                    if (surfaceChangedFlag.getAndSet(false) && activeSurface !== targetSurface) {
-                        releaseCodec(codec)
-                        codec = null
-                        activeSurface = null
-                    }
-
-                    if (frame == null) {
-                        codec?.let { drainOutputs(it) }
-                        continue
-                    }
-
-                    val sizeChanged = frame.width > 0 && frame.height > 0 &&
-                        (frame.width != configuredW || frame.height != configuredH)
-
-                    if (codec == null || activeSurface !== targetSurface || sizeChanged) {
-                        if (!frame.isConfig && !frame.isIdr) {
-                            awaitingKeyframe.set(true)
-                            requestKeyframeThrottled()
+                        if (frame == null) {
+                            codec?.let { drainOutputs(it, activeSurface) }
                             continue
                         }
-                        releaseCodec(codec)
-                        codec = null
-                        activeSurface = null
-                        val w = if (frame.width > 0) frame.width else (if (lastWidth > 0) lastWidth else 800)
-                        val h = if (frame.height > 0) frame.height else (if (lastHeight > 0) lastHeight else 480)
-                        codec = createCodec(targetSurface, w, h)
-                        activeSurface = targetSurface
-                        configuredW = w
-                        configuredH = h
-                        statsW = w
-                        statsH = h
-                        if (codec == null) {
-                            awaitingKeyframe.set(true)
-                            requestKeyframeThrottled()
-                            Thread.sleep(200L)
-                            continue
-                        }
-                    }
 
-                    val activeCodec = codec ?: continue
-                    drainOutputs(activeCodec)
-                    var inIdx = activeCodec.dequeueInputBuffer(10_000L)
-                    var retries = 0
-                    while (inIdx < 0 && retries < 4 && running.get()) {
-                        drainOutputs(activeCodec)
-                        inIdx = activeCodec.dequeueInputBuffer(15_000L)
-                        retries++
-                    }
+                        val sizeChanged = frame.width > 0 && frame.height > 0 &&
+                            (frame.width != configuredW || frame.height != configuredH)
 
-                    if (inIdx >= 0) {
-                        val inBuf = activeCodec.getInputBuffer(inIdx)
-                        if (inBuf != null) {
-                            inBuf.clear()
-                            if (frame.data.size > inBuf.capacity()) {
-                                FileLogger.w(TAG, "Frame too big (${frame.data.size} > ${inBuf.capacity()}), dropping & requesting IDR")
-                                activeCodec.queueInputBuffer(inIdx, 0, 0, ptsUs, 0)
-                                droppedFrames.incrementAndGet()
-                                if (!frame.isPreview) {
-                                    awaitingKeyframe.set(true)
-                                    queue.clear()
-                                    requestKeyframeThrottled()
-                                }
-                            } else {
-                                inBuf.put(frame.data)
-                                val flags = if (frame.isConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
-                                activeCodec.queueInputBuffer(inIdx, 0, frame.data.size, ptsUs, flags)
-                                ptsUs += 33_333L
+                        if (codec == null || activeSurface !== targetSurface || sizeChanged) {
+                            if (!frame.isConfig && !frame.isIdr) {
+                                awaitingKeyframe.set(true)
+                                requestKeyframeThrottled()
+                                continue
+                            }
+                            releaseCodec(codec)
+                            codec = null
+                            activeSurface = null
+                            val w = if (frame.width > 0) frame.width else (if (lastWidth > 0) lastWidth else 800)
+                            val h = if (frame.height > 0) frame.height else (if (lastHeight > 0) lastHeight else 480)
+                            codec = createCodec(targetSurface, w, h)
+                            activeSurface = targetSurface
+                            configuredW = w
+                            configuredH = h
+                            statsW = w
+                            statsH = h
+                            if (codec == null) {
+                                awaitingKeyframe.set(true)
+                                requestKeyframeThrottled()
+                                Thread.sleep(200L)
+                                continue
                             }
                         }
-                    } else {
-                        droppedFrames.incrementAndGet()
-                        if (!frame.isPreview) {
-                            FileLogger.w(TAG, "Input buffer timeout -> dropping frame, awaiting IDR & requesting CMD_FRAME")
-                            awaitingKeyframe.set(true)
-                            queue.clear()
-                            requestKeyframeThrottled()
+
+                        val activeCodec = codec ?: continue
+                        drainOutputs(activeCodec, activeSurface)
+                        var inIdx = activeCodec.dequeueInputBuffer(10_000L)
+                        var retries = 0
+                        while (inIdx < 0 && retries < 4 && running.get()) {
+                            drainOutputs(activeCodec, activeSurface)
+                            inIdx = activeCodec.dequeueInputBuffer(15_000L)
+                            retries++
                         }
-                    }
 
-                    drainOutputs(activeCodec)
+                        if (inIdx >= 0) {
+                            val inBuf = activeCodec.getInputBuffer(inIdx)
+                            if (inBuf != null) {
+                                inBuf.clear()
+                                if (frame.data.size > inBuf.capacity()) {
+                                    FileLogger.w(TAG, "Frame too big (${frame.data.size} > ${inBuf.capacity()}), dropping & requesting IDR")
+                                    activeCodec.queueInputBuffer(inIdx, 0, 0, ptsUs, 0)
+                                    droppedFrames.incrementAndGet()
+                                    if (!frame.isPreview) {
+                                        awaitingKeyframe.set(true)
+                                        queue.clear()
+                                        requestKeyframeThrottled()
+                                    }
+                                } else {
+                                    inBuf.put(frame.data)
+                                    val flags = if (frame.isConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
+                                    activeCodec.queueInputBuffer(inIdx, 0, frame.data.size, ptsUs, flags)
+                                    ptsUs += 33_333L
+                                }
+                            }
+                        } else {
+                            droppedFrames.incrementAndGet()
+                            if (!frame.isPreview) {
+                                FileLogger.w(TAG, "Input buffer timeout -> dropping frame, awaiting IDR & requesting CMD_FRAME")
+                                awaitingKeyframe.set(true)
+                                queue.clear()
+                                requestKeyframeThrottled()
+                            }
+                        }
 
-                    val now = System.currentTimeMillis()
-                    if (now - lastStatsMs >= 5000L) {
-                        val fps = renderedCount * 1000.0 / (now - lastStatsMs)
-                        val totalDrop = droppedFrames.get()
-                        statsFps = fps
-                        statsDroppedTotal = totalDrop
-                        statsW = configuredW
-                        statsH = configuredH
-                        FileLogger.i(
-                            TAG,
-                            "Video: ${String.format(java.util.Locale.US, "%.1f", fps)} fps, dropped+${totalDrop - lastDropped} (total=$totalDrop), ${configuredW}x${configuredH}"
-                        )
-                        renderedCount = 0
-                        lastDropped = totalDrop
-                        lastStatsMs = now
+                        drainOutputs(activeCodec, activeSurface)
+
+                        val now = System.currentTimeMillis()
+                        if (now - lastStatsMs >= 5000L) {
+                            val fps = renderedCount * 1000.0 / (now - lastStatsMs)
+                            val totalDrop = droppedFrames.get()
+                            statsFps = fps
+                            statsDroppedTotal = totalDrop
+                            statsW = configuredW
+                            statsH = configuredH
+                            FileLogger.i(
+                                TAG,
+                                "Video: ${String.format(java.util.Locale.US, "%.1f", fps)} fps, dropped+${totalDrop - lastDropped} (total=$totalDrop), ${configuredW}x${configuredH}"
+                            )
+                            renderedCount = 0
+                            lastDropped = totalDrop
+                            lastStatsMs = now
+                        }
+                    } catch (_: InterruptedException) {
+                        break
+                    } catch (t: Throwable) {
+                        FileLogger.e(TAG, "Decoder error, recreating", t)
+                        releaseCodec(codec)
+                        codec = null
+                        activeSurface = null
+                        awaitingKeyframe.set(true)
+                        queue.clear()
+                        requestKeyframeThrottled(force = true)
                     }
-                } catch (_: InterruptedException) {
-                    break
-                } catch (t: Throwable) {
-                    FileLogger.e(TAG, "Decoder error, recreating", t)
-                    releaseCodec(codec)
-                    codec = null
-                    activeSurface = null
-                    awaitingKeyframe.set(true)
-                    queue.clear()
-                    requestKeyframeThrottled(force = true)
                 }
+            } finally {
+                releaseCodec(codec)
+                detachLatch?.countDown()
+                detachLatch = null
             }
-
-            releaseCodec(codec)
         }, "H264Decoder").apply {
             isDaemon = true
             start()
@@ -386,13 +440,37 @@ class H264Decoder(
         return try {
             val format = MediaFormat.createVideoFormat(MIME_AVC, width, height)
             format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxOf(width * height, 512 * 1024))
-            val c = MediaCodec.createDecoderByType(MIME_AVC)
+            val c = if (preferSoftware) {
+                val names = try {
+                    MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                        .filter { info ->
+                            !info.isEncoder && info.supportedTypes.any { it.equals(MIME_AVC, ignoreCase = true) }
+                        }
+                        .map { it.name }
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                val swName = selectSoftwareAvcCodecName(names)
+                if (swName != null) {
+                    try {
+                        MediaCodec.createByCodecName(swName)
+                    } catch (t: Throwable) {
+                        FileLogger.w(TAG, "Software codec $swName failed, falling back to default: ${t.message}")
+                        MediaCodec.createDecoderByType(MIME_AVC)
+                    }
+                } else {
+                    FileLogger.w(TAG, "No software AVC codec found in $names; falling back to default")
+                    MediaCodec.createDecoderByType(MIME_AVC)
+                }
+            } else {
+                MediaCodec.createDecoderByType(MIME_AVC)
+            }
             c.configure(format, targetSurface, null, 0)
             c.start()
-            FileLogger.i(TAG, "MediaCodec started: ${width}x${height} (${c.name})")
+            FileLogger.i(TAG, "MediaCodec started: ${width}x${height} (${c.name}, preferSw=$preferSoftware)")
             c
         } catch (t: Throwable) {
-            FileLogger.e(TAG, "Failed creating MediaCodec ${width}x${height}", t)
+            FileLogger.e(TAG, "Failed creating MediaCodec ${width}x${height} (preferSw=$preferSoftware)", t)
             null
         }
     }

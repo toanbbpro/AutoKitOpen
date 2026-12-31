@@ -210,6 +210,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         super.onPause()
     }
 
+    override fun onStop() {
+        service?.setSurface(null)
+        super.onStop()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) applyImmersiveMode()
@@ -499,23 +504,41 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     }
 
     private fun launchSafeUpdateInstall(file: java.io.File) {
-        val openInstaller = {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
             try {
                 startActivity(UpdateManager.installIntent(this, file))
             } catch (t: Throwable) {
                 Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
             }
-        }
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            openInstaller()
             return
+        }
+        val finishAndOpenInstaller = {
+            if (bound) {
+                service?.setUiCallback(null)
+                service?.setSurface(null)
+                try {
+                    unbindService(connection)
+                } catch (_: Throwable) {
+                }
+                bound = false
+                service = null
+            }
+            stopService(Intent(this, AutoKitService::class.java))
+            try {
+                startActivity(UpdateManager.installIntent(this, file))
+                if (Build.VERSION.SDK_INT < 24) {
+                    finishAffinity()
+                }
+            } catch (t: Throwable) {
+                Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
+            }
         }
         val svc = service
         if (svc != null) {
-            svc.prepareForUpdate { openInstaller() }
+            svc.prepareForUpdate { finishAndOpenInstaller() }
         } else {
             stopService(Intent(this, AutoKitService::class.java))
-            drawerHandler.postDelayed({ openInstaller() }, 250L)
+            drawerHandler.postDelayed({ finishAndOpenInstaller() }, 250L)
         }
     }
 

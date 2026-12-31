@@ -92,6 +92,9 @@ class AudioSettings(context: Context) {
         const val VIDEO_FIT_STRETCH = 0
         const val VIDEO_FIT_ASPECT = 1
 
+        const val DECODER_HARDWARE = 0
+        const val DECODER_SOFTWARE = 1
+
         const val NIGHT_OFF = 0
         const val NIGHT_ON = 1
         const val NIGHT_SYSTEM = 2
@@ -215,6 +218,10 @@ class AudioSettings(context: Context) {
         get() = prefs.getInt("videoFit", VIDEO_FIT_STRETCH)
         set(v) = prefs.edit().putInt("videoFit", v).apply()
 
+    var videoDecoder: Int
+        get() = prefs.getInt("videoDecoder", DECODER_HARDWARE).coerceIn(DECODER_HARDWARE, DECODER_SOFTWARE)
+        set(v) = prefs.edit().putInt("videoDecoder", v.coerceIn(DECODER_HARDWARE, DECODER_SOFTWARE)).apply()
+
     var nightMode: Int
         get() = prefs.getInt("nightMode", NIGHT_OFF)
         set(v) = prefs.edit().putInt("nightMode", v).apply()
@@ -279,5 +286,5 @@ class AudioSettings(context: Context) {
             "frameMs=$micFrameMs, debounceMs=$stopDebounceMs, " +
             "micType=${if (micType == MIC_BOX) "box" else "car"}, " +
             "wifi=${if (wifiBand == WIFI_24G) "2.4G" else "5G"}, " +
-            "res=$resolution, dpi=$dpi, fit=$videoFit, night=$nightMode, fps=$fps, delay=$mediaDelayMs, vol=$mediaVolume/$voiceVolume, perf=$showPerfOverlay, raiseCall=$raiseOnCall, wp=$wallpaper, autoConn=$autoConnectMode"
+            "res=$resolution, dpi=$dpi, fit=$videoFit, dec=$videoDecoder, night=$nightMode, fps=$fps, delay=$mediaDelayMs, vol=$mediaVolume/$voiceVolume, perf=$showPerfOverlay, raiseCall=$raiseOnCall, wp=$wallpaper, autoConn=$autoConnectMode"
 }

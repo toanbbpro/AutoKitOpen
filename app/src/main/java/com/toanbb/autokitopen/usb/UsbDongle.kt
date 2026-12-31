@@ -45,10 +45,11 @@ class UsbDongle(
         private const val MAX_BULK_CHUNK = 16384 // Android 6.0 bulkTransfer limit
         private const val MAX_HEADER_ERRORS = 5
         private const val MAX_PAYLOAD_SIZE = 4 * 1024 * 1024
-        private const val READ_TIMEOUT_MS = 1000
-        private const val WRITE_TIMEOUT_MS = 1000
+        private const val READ_TIMEOUT_MS = 250
+        private const val WRITE_TIMEOUT_MS = 300
         private const val MAX_QUEUED_MIC = 10
         private const val HEARTBEAT_INTERVAL_MS = 2000L
+        private const val PERMISSION_COOLDOWN_MS = 10_000L
     }
 
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -58,6 +59,9 @@ class UsbDongle(
     }
     private val running = AtomicBoolean(false)
     private val receiverRegistered = AtomicBoolean(false)
+    private val permissionRequested = AtomicBoolean(false)
+    @Volatile
+    private var lastPermissionRequestMs = 0L
     private val writeQueue = LinkedBlockingQueue<OutPacket>()
     private val queuedMicCount = AtomicInteger(0)
     private val droppedMicCount = AtomicInteger(0)
@@ -87,6 +91,7 @@ class UsbDongle(
             val device: UsbDevice? = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
             when (action) {
                 ACTION_USB_PERMISSION -> {
+                    permissionRequested.set(false)
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     FileLogger.i(TAG, "USB permission result: granted=$granted dev=${device?.deviceName}")
                     if (granted && device != null && isSupportedDevice(device)) {
@@ -103,6 +108,7 @@ class UsbDongle(
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     if (device != null && (device.deviceId == activeDevice?.deviceId || isSupportedDevice(device))) {
+                        permissionRequested.set(false)
                         FileLogger.w(TAG, "USB detached: ${device.deviceName}")
                         usbExecutor.execute {
                             stopSession(context.getString(R.string.reason_usb_detached))
@@ -130,6 +136,7 @@ class UsbDongle(
     }
 
     fun unregister() {
+        permissionRequested.set(false)
         stopSession("Service stopped")
         if (receiverRegistered.compareAndSet(true, false)) {
             try {
@@ -172,6 +179,12 @@ class UsbDongle(
             if (usbManager.hasPermission(target)) {
                 openDevice(target)
             } else {
+                val now = System.currentTimeMillis()
+                if (permissionRequested.get() && now - lastPermissionRequestMs < PERMISSION_COOLDOWN_MS) {
+                    return@execute
+                }
+                permissionRequested.set(true)
+                lastPermissionRequestMs = now
                 listener.onPermissionPending()
                 val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 val pi = PendingIntent.getBroadcast(context, 0, Intent(ACTION_USB_PERMISSION).setPackage(context.packageName), flags)
@@ -223,6 +236,7 @@ class UsbDongle(
             return
         }
 
+        permissionRequested.set(false)
         connection = conn
         claimedInterface = iface
         activeDevice = device
@@ -354,7 +368,7 @@ class UsbDongle(
                 if (got < 0) {
                     if (!isDeviceStillAttached()) {
                         FileLogger.w(TAG, "Device disappeared during header read")
-                        mainHandler.post { stopSession(context.getString(R.string.reason_usb_lost)) }
+                        usbExecutor.execute { stopSession(context.getString(R.string.reason_usb_lost)) }
                         break
                     }
                     continue
@@ -412,7 +426,7 @@ class UsbDongle(
                     if (!running.get()) break
                     FileLogger.w(TAG, "Failed reading payload len=${header.length} type=${Protocol.messageTypeName(header.type)}")
                     if (!isDeviceStillAttached()) {
-                        mainHandler.post { stopSession(context.getString(R.string.reason_usb_lost)) }
+                        usbExecutor.execute { stopSession(context.getString(R.string.reason_usb_lost)) }
                         break
                     }
                     continue
@@ -485,14 +499,29 @@ class UsbDongle(
 
     @Synchronized
     fun stopSession(reason: String) {
+        permissionRequested.set(false)
         if (!running.getAndSet(false) && connection == null) return
         FileLogger.i(TAG, "Stopping USB session: $reason")
-        heartbeatThread?.interrupt()
-        writeThread?.interrupt()
-        readThread?.interrupt()
+        val r = readThread
+        val w = writeThread
+        val h = heartbeatThread
         heartbeatThread = null
         writeThread = null
         readThread = null
+        h?.interrupt()
+        w?.interrupt()
+        r?.interrupt()
+        val cur = Thread.currentThread()
+        try {
+            if (r != null && cur !== r) r.join(450L)
+        } catch (_: InterruptedException) {
+            cur.interrupt()
+        }
+        try {
+            if (w != null && cur !== w) w.join(450L)
+        } catch (_: InterruptedException) {
+            cur.interrupt()
+        }
         writeQueue.clear()
         queuedMicCount.set(0)
 

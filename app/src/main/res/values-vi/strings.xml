@@ -62,6 +62,9 @@
     <string name="label_video_fit">Chế độ khung hình video</string>
     <string name="video_fit_stretch">Kéo giãn toàn màn hình</string>
     <string name="video_fit_aspect">Giữ đúng tỷ lệ (viền đen)</string>
+    <string name="label_video_decoder">Bộ giải mã video</string>
+    <string name="decoder_hardware">Phần cứng (mặc định)</string>
+    <string name="decoder_software">Phần mềm (OMX.google — chống treo màn TS8 / Android 6)</string>
     <string name="label_night_mode">Chế độ ban đêm (Night mode)</string>
     <string name="night_off">Tắt</string>
     <string name="night_on">Bật</string>
