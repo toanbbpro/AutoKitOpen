@@ -16,8 +16,8 @@ android {
         applicationId = "com.toanbb.autokitopen"
         minSdk = 21
         targetSdk = 34
-        versionCode = envVersionCode ?: 20102
-        versionName = envVersionName ?: "2.1.2"
+        versionCode = envVersionCode ?: 20103
+        versionName = envVersionName ?: "2.1.3"
     }
 
     val releaseStoreFile = System.getenv("RELEASE_STORE_FILE")

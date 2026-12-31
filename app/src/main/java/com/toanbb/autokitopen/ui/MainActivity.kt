@@ -31,6 +31,9 @@ import android.widget.TextView
 import android.widget.Toast
 import com.toanbb.autokitopen.R
 import com.toanbb.autokitopen.audio.AudioSettings
+import com.toanbb.autokitopen.audio.drawerFractionToTranslationY
+import com.toanbb.autokitopen.audio.drawerTranslationYToFraction
+import com.toanbb.autokitopen.audio.maxDrawerOffsetY
 import com.toanbb.autokitopen.log.FileLogger
 import com.toanbb.autokitopen.service.AutoKitService
 import com.toanbb.autokitopen.update.UpdateManager
@@ -42,6 +45,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     companion object {
         private const val REQ_PERMISSIONS = 100
         private const val DRAWER_AUTO_COLLAPSE_MS = 4000L
+        private const val DRAWER_EDGE_MARGIN_DP = 8f
+        const val EXTRA_PROMPT_UPDATE = "com.toanbb.autokitopen.PROMPT_UPDATE"
     }
 
     private lateinit var rootFrame: View
@@ -127,7 +132,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
             val nh = bottom - top
             if (nw != oldRight - oldLeft || nh != oldBottom - oldTop) {
                 service?.setViewSize(nw, nh)
-                v.post { applyVideoFit() }
+                v.post {
+                    applyVideoFit()
+                    applySettingsDrawerY()
+                }
             }
         }
         statusContainer = findViewById(R.id.statusContainer)
@@ -160,7 +168,11 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val promptUpdate = consumePromptUpdateExtra(intent)
         service?.triggerScan()
+        if (promptUpdate) {
+            maybeShowUpdateDialog(service?.currentState() ?: AutoKitService.State.SEARCHING, force = true)
+        }
     }
 
     override fun onResume() {
@@ -178,10 +190,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         if (settingsPanelWidth > 0f) {
             setSettingsDrawerOpen(false, animate = false)
         }
+        applySettingsDrawerY()
         FileLogger.tryUpgradeToPublic(applicationContext)
         service?.triggerScan()
         service?.reclaimAudioFocus()
-        maybeShowUpdateDialog(service?.currentState() ?: AutoKitService.State.SEARCHING)
+        val promptUpdate = consumePromptUpdateExtra(intent)
+        maybeShowUpdateDialog(service?.currentState() ?: AutoKitService.State.SEARCHING, force = promptUpdate)
+    }
+
+    private fun consumePromptUpdateExtra(i: Intent?): Boolean {
+        if (i?.getBooleanExtra(EXTRA_PROMPT_UPDATE, false) != true) return false
+        i.removeExtra(EXTRA_PROMPT_UPDATE)
+        return true
     }
 
     override fun onPause() {
@@ -461,36 +481,63 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         }
     }
 
-    private fun maybeShowUpdateDialog(state: AutoKitService.State) {
-        if (state == AutoKitService.State.PHONE_PLUGGED || state == AutoKitService.State.STREAMING) return
+    private fun maybeShowUpdateDialog(state: AutoKitService.State, force: Boolean = false) {
+        if (!force && (state == AutoKitService.State.PHONE_PLUGGED || state == AutoKitService.State.STREAMING)) return
         val pending = UpdateManager.pendingUpdate(this) ?: return
         val (ver, file) = pending
-        if (shownForVersion == ver || updateDialog?.isShowing == true) return
+        if ((!force && shownForVersion == ver) || updateDialog?.isShowing == true) return
         if (isFinishing || isDestroyed) return
         shownForVersion = ver
         updateDialog = AlertDialog.Builder(this)
             .setTitle(R.string.update_dialog_title)
             .setMessage(getString(R.string.update_dialog_msg, ver))
             .setPositiveButton(R.string.btn_install) { _, _ ->
-                try {
-                    startActivity(UpdateManager.installIntent(this, file))
-                } catch (t: Throwable) {
-                    Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
-                }
+                launchSafeUpdateInstall(file)
             }
             .setNegativeButton(R.string.btn_later, null)
             .show()
     }
 
+    private fun launchSafeUpdateInstall(file: java.io.File) {
+        val openInstaller = {
+            try {
+                startActivity(UpdateManager.installIntent(this, file))
+            } catch (t: Throwable) {
+                Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            openInstaller()
+            return
+        }
+        val svc = service
+        if (svc != null) {
+            svc.prepareForUpdate { openInstaller() }
+        } else {
+            stopService(Intent(this, AutoKitService::class.java))
+            drawerHandler.postDelayed({ openInstaller() }, 250L)
+        }
+    }
+
+    private fun applySettingsDrawerY() {
+        val rh = rootFrame.height
+        val dh = settingsDrawer.height
+        if (rh <= 0 || dh <= 0) return
+        val marginPx = DRAWER_EDGE_MARGIN_DP * resources.displayMetrics.density
+        val fraction = AudioSettings(this).settingsDrawerYFraction
+        settingsDrawer.translationY = drawerFractionToTranslationY(fraction, rh, dh, marginPx)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun setupSettingsDrawer() {
-        settingsPanel.addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+        settingsPanel.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val w = (right - left).toFloat()
             if (w > 0f) {
                 settingsPanelWidth = w
                 if (settingsDrawer.visibility != View.VISIBLE) {
                     settingsDrawer.translationX = w
                     settingsHandleIcon.rotation = 0f
+                    applySettingsDrawerY()
                     settingsDrawer.visibility = View.VISIBLE
                 } else if (!settingsDrawerOpen) {
                     settingsDrawer.translationX = w
@@ -505,14 +552,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
                     settingsDrawer.translationX = w
                     settingsHandleIcon.rotation = 0f
                 }
+                applySettingsDrawerY()
                 settingsDrawer.visibility = View.VISIBLE
             }
         }
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val marginPx = DRAWER_EDGE_MARGIN_DP * resources.displayMetrics.density
         var downRawX = 0f
+        var downRawY = 0f
         var startTransX = 0f
-        var dragging = false
+        var startTransY = 0f
+        // 0 = none, 1 = horizontal, 2 = vertical
+        var dragAxis = 0
 
         settingsHandle.setOnTouchListener { v, event ->
             if (settingsPanelWidth <= 0f) return@setOnTouchListener false
@@ -522,31 +574,56 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
                     settingsDrawer.animate().cancel()
                     settingsHandleIcon.animate().cancel()
                     downRawX = event.rawX
+                    downRawY = event.rawY
                     startTransX = settingsDrawer.translationX
-                    dragging = false
+                    startTransY = settingsDrawer.translationY
+                    dragAxis = 0
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
-                    if (!dragging && abs(dx) > touchSlop) {
-                        dragging = true
+                    val dy = event.rawY - downRawY
+                    if (dragAxis == 0 && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        dragAxis = if (abs(dy) > abs(dx) * 1.2f) 2 else 1
                     }
-                    if (dragging) {
-                        val newTrans = (startTransX + dx).coerceIn(0f, settingsPanelWidth)
-                        settingsDrawer.translationX = newTrans
-                        val progress = 1f - (newTrans / settingsPanelWidth)
-                        settingsHandleIcon.rotation = progress * 180f
+                    when (dragAxis) {
+                        1 -> {
+                            val newTrans = (startTransX + dx).coerceIn(0f, settingsPanelWidth)
+                            settingsDrawer.translationX = newTrans
+                            val progress = 1f - (newTrans / settingsPanelWidth)
+                            settingsHandleIcon.rotation = progress * 180f
+                        }
+                        2 -> {
+                            val maxOffset = maxDrawerOffsetY(rootFrame.height, settingsDrawer.height, marginPx)
+                            settingsDrawer.translationY = (startTransY + dy).coerceIn(-maxOffset, maxOffset)
+                        }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (!dragging) {
-                        v.performClick()
-                        setSettingsDrawerOpen(!settingsDrawerOpen, animate = true)
-                    } else {
-                        val shouldOpen = settingsDrawer.translationX < settingsPanelWidth * 0.65f
-                        setSettingsDrawerOpen(shouldOpen, animate = true)
+                    when (dragAxis) {
+                        0 -> {
+                            v.performClick()
+                            setSettingsDrawerOpen(!settingsDrawerOpen, animate = true)
+                        }
+                        1 -> {
+                            val shouldOpen = settingsDrawer.translationX < settingsPanelWidth * 0.65f
+                            setSettingsDrawerOpen(shouldOpen, animate = true)
+                        }
+                        2 -> {
+                            val fraction = drawerTranslationYToFraction(
+                                settingsDrawer.translationY,
+                                rootFrame.height,
+                                settingsDrawer.height,
+                                marginPx
+                            )
+                            AudioSettings(this).settingsDrawerYFraction = fraction
+                            if (settingsDrawerOpen) {
+                                drawerHandler.postDelayed(autoCollapseRunnable, DRAWER_AUTO_COLLAPSE_MS)
+                            }
+                        }
                     }
+                    dragAxis = 0
                     true
                 }
                 else -> false

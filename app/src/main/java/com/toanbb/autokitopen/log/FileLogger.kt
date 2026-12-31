@@ -29,85 +29,86 @@ object FileLogger {
     private val queue = LinkedBlockingQueue<String>(4096)
     private val initialized = AtomicBoolean(false)
     private val upgrading = AtomicBoolean(false)
+    private val upgradePending = AtomicBoolean(false)
     private var writerThread: Thread? = null
     @Volatile
     private var logFile: File? = null
     @Volatile
     private var currentFileName: String = ""
-    @Volatile
-    private var switchTo: File? = null
 
     fun init(context: Context, settings: AudioSettings) {
         if (!initialized.compareAndSet(false, true)) return
+        val appCtx = context.applicationContext
         val fileName = "autokit_${fileDateFmt.format(Date())}.log"
         currentFileName = fileName
-        val dir = resolveLogDir(context)
-        val file = try {
-            dir.mkdirs()
-            pruneOldLogs(dir)
-            val f = File(dir, fileName)
-            f.createNewFile()
-            f
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to create log file in $dir", t)
-            val fallback = File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")
-            fallback.mkdirs()
-            pruneOldLogs(fallback)
-            File(fallback, fileName)
-        }
-        logFile = file
 
         writerThread = Thread({
+            val dir = resolveLogDir(appCtx)
+            val file = try {
+                dir.mkdirs()
+                pruneOldLogs(dir)
+                val f = File(dir, fileName)
+                f.createNewFile()
+                f
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to create log file in $dir", t)
+                val fallback = File(appCtx.getExternalFilesDir(null) ?: appCtx.filesDir, "logs")
+                fallback.mkdirs()
+                pruneOldLogs(fallback)
+                File(fallback, fileName)
+            }
             var activeFile = file
+            logFile = file
             var bw: BufferedWriter? = null
             try {
                 bw = BufferedWriter(FileWriter(activeFile, true), 8192)
                 var count = 0
                 while (true) {
-                    val pendingSwitch = switchTo
-                    if (pendingSwitch != null) {
-                        switchTo = null
-                        try {
-                            bw?.flush()
-                            bw?.close()
-                        } catch (_: Throwable) {
-                        }
-                        val oldFile = activeFile
-                        val oldContent = try {
-                            if (oldFile.exists() && oldFile.length() in 1 until MAX_COPY_BYTES) {
-                                oldFile.readBytes()
-                            } else null
-                        } catch (_: Throwable) {
-                            null
-                        }
-                        activeFile = pendingSwitch
-                        logFile = pendingSwitch
-                        try {
-                            if (oldContent != null) {
-                                activeFile.writeBytes(oldContent)
+                    if (upgradePending.compareAndSet(true, false)) {
+                        val pubDir = resolvePublicLogDir()
+                        if (pubDir != null && !activeFile.absolutePath.contains("/Download/AutoKitOpen/")) {
+                            val name = if (currentFileName.isNotEmpty()) currentFileName else "autokit_${fileDateFmt.format(Date())}.log"
+                            val pendingSwitch = File(pubDir, name)
+                            try {
+                                pruneOldLogs(pubDir)
+                                if (!pendingSwitch.exists()) pendingSwitch.createNewFile()
+                                bw?.flush()
+                                bw?.close()
+                                val oldFile = activeFile
+                                val oldContent = try {
+                                    if (oldFile.exists() && oldFile.length() in 1 until MAX_COPY_BYTES) {
+                                        oldFile.readBytes()
+                                    } else null
+                                } catch (_: Throwable) {
+                                    null
+                                }
+                                activeFile = pendingSwitch
+                                logFile = pendingSwitch
+                                if (oldContent != null) {
+                                    activeFile.writeBytes(oldContent)
+                                }
+                                bw = BufferedWriter(FileWriter(activeFile, true), 8192)
+                                val ts = synchronized(lineDateFmt) { lineDateFmt.format(Date()) }
+                                bw.write("$ts I [LogWriter] Logger: Log moved from ${oldFile.absolutePath} to ${activeFile.absolutePath}")
+                                bw.newLine()
+                                bw.flush()
+                                Log.i("$TAG/Logger", "Log moved from ${oldFile.absolutePath} to ${activeFile.absolutePath}")
+                            } catch (t: Throwable) {
+                                Log.e(TAG, "Failed switching log file to $pendingSwitch", t)
+                                activeFile = activeFile.takeIf { it.exists() } ?: file
+                                logFile = activeFile
+                                bw = BufferedWriter(FileWriter(activeFile, true), 8192)
                             }
-                            bw = BufferedWriter(FileWriter(activeFile, true), 8192)
-                            val ts = synchronized(lineDateFmt) { lineDateFmt.format(Date()) }
-                            bw.write("$ts I [LogWriter] Logger: Log moved from ${oldFile.absolutePath} to ${activeFile.absolutePath}")
-                            bw.newLine()
-                            bw.flush()
-                            Log.i("$TAG/Logger", "Log moved from ${oldFile.absolutePath} to ${activeFile.absolutePath}")
-                        } catch (t: Throwable) {
-                            Log.e(TAG, "Failed switching log file to $pendingSwitch", t)
-                            activeFile = oldFile
-                            logFile = oldFile
-                            bw = BufferedWriter(FileWriter(activeFile, true), 8192)
-                        } finally {
-                            upgrading.set(false)
+                            count = 0
                         }
-                        count = 0
+                        upgrading.set(false)
                     }
 
                     val line = queue.take()
                     bw?.write(line)
                     bw?.newLine()
                     count++
-                    if (queue.isEmpty() || count >= 16 || switchTo != null) {
+                    if (queue.isEmpty() || count >= 16 || upgradePending.get()) {
                         bw?.flush()
                         count = 0
                     }
@@ -117,6 +118,7 @@ object FileLogger {
             } catch (t: Throwable) {
                 Log.e(TAG, "Log writer error", t)
             } finally {
+                upgrading.set(false)
                 try {
                     bw?.flush()
                     bw?.close()
@@ -128,33 +130,18 @@ object FileLogger {
             start()
         }
 
-        writeHeader(context, settings)
+        writeHeader(appCtx, settings)
     }
 
     fun tryUpgradeToPublic(context: Context) {
         if (!initialized.get()) return
-        val cur = logFile ?: return
-        if (cur.absolutePath.contains("/Download/AutoKitOpen/")) return
+        val cur = logFile
+        if (cur != null && cur.absolutePath.contains("/Download/AutoKitOpen/")) return
         if (!upgrading.compareAndSet(false, true)) return
-
-        val pubDir = resolvePublicLogDir()
-        if (pubDir == null) {
-            upgrading.set(false)
-            return
-        }
-        try {
-            pruneOldLogs(pubDir)
-            val name = if (currentFileName.isNotEmpty()) currentFileName else "autokit_${fileDateFmt.format(Date())}.log"
-            val newFile = File(pubDir, name)
-            if (!newFile.exists()) newFile.createNewFile()
-            switchTo = newFile
-            // Wake up writer thread if idle
-            val ts = synchronized(lineDateFmt) { lineDateFmt.format(Date()) }
-            queue.offer("$ts I [${Thread.currentThread().name}] Logger: Upgrading log path to ${newFile.absolutePath}")
-        } catch (t: Throwable) {
-            Log.w(TAG, "tryUpgradeToPublic failed: ${t.message}")
-            upgrading.set(false)
-        }
+        upgradePending.set(true)
+        // Wake writer thread without touching disk on the caller thread
+        val ts = synchronized(lineDateFmt) { lineDateFmt.format(Date()) }
+        queue.offer("$ts I [${Thread.currentThread().name}] Logger: Checking public Download log path")
     }
 
     private fun resolveLogDir(context: Context): File {

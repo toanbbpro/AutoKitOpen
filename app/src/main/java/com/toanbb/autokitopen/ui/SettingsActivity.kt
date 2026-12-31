@@ -13,6 +13,7 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -171,7 +172,7 @@ class SettingsActivity : Activity() {
         setupSpinners()
         loadValues()
 
-        sbGain.max = 30 // 1.0 .. 4.0 step 0.1
+        sbGain.max = 50 // 1.0 .. 6.0 step 0.1
         sbGain.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val g = 1.0f + progress / 10.0f
@@ -237,11 +238,7 @@ class SettingsActivity : Activity() {
                                 .setTitle(R.string.update_dialog_title)
                                 .setMessage(getString(R.string.update_dialog_msg_downloaded, result.version))
                                 .setPositiveButton(R.string.btn_install) { _, _ ->
-                                    try {
-                                        startActivity(UpdateManager.installIntent(this, result.file))
-                                    } catch (t: Throwable) {
-                                        Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
-                                    }
+                                    launchSafeUpdateInstall(result.file)
                                 }
                                 .setNegativeButton(R.string.btn_later, null)
                                 .show()
@@ -277,6 +274,27 @@ class SettingsActivity : Activity() {
         super.onResume()
         tvLogPath.text = getString(R.string.label_log_file, FileLogger.currentLogPath() ?: getString(R.string.log_not_initialized))
         refreshUpdateStatus()
+    }
+
+    private fun launchSafeUpdateInstall(file: java.io.File) {
+        val openInstaller = {
+            try {
+                startActivity(UpdateManager.installIntent(this, file))
+            } catch (t: Throwable) {
+                Toast.makeText(this, getString(R.string.toast_install_failed, t.message ?: ""), Toast.LENGTH_LONG).show()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            openInstaller()
+            return
+        }
+        val svc = service
+        if (svc != null) {
+            svc.prepareForUpdate { openInstaller() }
+        } else {
+            stopService(Intent(this, AutoKitService::class.java))
+            handler.postDelayed({ openInstaller() }, 250L)
+        }
     }
 
     private fun refreshUpdateStatus() {
@@ -433,7 +451,7 @@ class SettingsActivity : Activity() {
         refreshPreferredDeviceSpinner()
         cbAutoUpdate.isChecked = UpdateManager.isAutoUpdateEnabled(this)
 
-        val gainProg = ((settings.micGain - 1.0f) * 10.0f).toInt().coerceIn(0, 30)
+        val gainProg = ((settings.micGain - 1.0f) * 10.0f).toInt().coerceIn(0, 50)
         sbGain.progress = gainProg
         tvGain.text = getString(R.string.label_mic_gain, settings.micGain)
 

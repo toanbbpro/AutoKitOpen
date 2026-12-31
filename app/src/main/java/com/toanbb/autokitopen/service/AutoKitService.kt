@@ -76,6 +76,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val mediaReceiverRegistered = AtomicBoolean(false)
     private val wifiReceiverRegistered = AtomicBoolean(false)
+    private val updatingForInstall = AtomicBoolean(false)
 
     lateinit var settings: AudioSettings
         private set
@@ -209,6 +210,7 @@ class AutoKitService : Service(), UsbDongle.Listener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (updatingForInstall.get()) return START_NOT_STICKY
         usbDongle.configure(settings, viewWidth, viewHeight)
         usbDongle.scanAndConnect()
         return START_STICKY
@@ -348,7 +350,39 @@ class AutoKitService : Service(), UsbDongle.Listener {
     }
 
     fun triggerScan() {
+        if (updatingForInstall.get()) return
         usbDongle.scanAndConnect()
+    }
+
+    fun prepareForUpdate(onReady: () -> Unit) {
+        if (!updatingForInstall.compareAndSet(false, true)) return
+        FileLogger.i(TAG, "Preparing clean shutdown before app update")
+        mainHandler.removeCallbacks(statsRunnable)
+        cancelWirelessTimers()
+        mainHandler.post { releaseMediaSession() }
+        Thread({
+            try {
+                micCapture.stopSession()
+                audioPlayer.stopSession()
+                h264Decoder.stop()
+                usbDongle.unregister()
+                try {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                    (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+                } catch (_: Throwable) {
+                }
+                Thread.sleep(250L)
+            } catch (_: Throwable) {
+            }
+            mainHandler.post {
+                stopSelf()
+                onReady()
+            }
+        }, "UpdateTeardown").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     fun isMicCaptureActive(): Boolean = micCapture.isRunning()
@@ -447,9 +481,11 @@ class AutoKitService : Service(), UsbDongle.Listener {
 
     private fun postUpdateNotification(version: String, file: File) {
         try {
-            val installIntent = UpdateManager.installIntent(this, file)
-            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_IMMUTABLE else 0
-            val pi = PendingIntent.getActivity(this, 1002, installIntent, flags)
+            val promptIntent = Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_PROMPT_UPDATE, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val flags = (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_IMMUTABLE else 0) or PendingIntent.FLAG_UPDATE_CURRENT
+            val pi = PendingIntent.getActivity(this, 1002, promptIntent, flags)
             val builder = if (Build.VERSION.SDK_INT >= 26) {
                 Notification.Builder(this, CHANNEL_ID)
             } else {

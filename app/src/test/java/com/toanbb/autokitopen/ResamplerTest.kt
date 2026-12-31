@@ -70,7 +70,26 @@ class ResamplerTest {
 
         blocker.reset()
         val afterReset = shortArrayOf(1000)
+        val fresh = Resampler.DcBlocker()
+        val freshSamples = shortArrayOf(1000)
         blocker.process(afterReset)
-        assertEquals(1000.toShort(), afterReset[0])
+        fresh.process(freshSamples)
+        assertEquals(freshSamples[0], afterReset[0])
+    }
+
+    @Test
+    fun dcBlockerAttenuates60HzHum() {
+        val freq = 60.0
+        val rate = 16000.0
+        val hum = ShortArray(4000) { i -> (8000.0 * sin(2.0 * PI * freq * i / rate)).toInt().toShort() }
+        val rawTail = hum.copyOfRange(hum.size - 320, hum.size)
+        val rawDb = Resampler.rmsDbfs(rawTail)
+
+        val blocker = Resampler.DcBlocker()
+        blocker.process(hum)
+        val filteredTail = hum.copyOfRange(hum.size - 320, hum.size)
+        val filteredDb = Resampler.rmsDbfs(filteredTail)
+        val attenuationDb = rawDb - filteredDb
+        assertTrue("Expected >20 dB attenuation at 60 Hz (raw=$rawDb filtered=$filteredDb)", attenuationDb > 20.0f)
     }
 }

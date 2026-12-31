@@ -105,6 +105,12 @@ object UpdateManager {
         val file = File(path)
         val local = localVersionName(context)
         if (!file.exists() || !Version.isNewer(ver, local)) {
+            if (file.exists() && !Version.isNewer(ver, local)) {
+                try {
+                    file.delete()
+                } catch (_: Throwable) {
+                }
+            }
             p.edit().remove(KEY_DL_VERSION).remove(KEY_DL_PATH).apply()
             return null
         }
@@ -270,6 +276,10 @@ object UpdateManager {
                         written += n
                     }
                     output.flush()
+                    try {
+                        output.fd.sync()
+                    } catch (_: Throwable) {
+                    }
                 }
             }
         } finally {
@@ -286,6 +296,17 @@ object UpdateManager {
         if (!partFile.renameTo(destFile)) {
             partFile.delete()
             return Result.Error("Không thể lưu file cập nhật")
+        }
+        val archiveInfo = try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(destFile.absolutePath, 0)
+        } catch (_: Throwable) {
+            null
+        }
+        if (archiveInfo == null || archiveInfo.packageName != context.packageName) {
+            FileLogger.w(TAG, "Downloaded APK failed archive check (pkg=${archiveInfo?.packageName})")
+            destFile.delete()
+            return Result.Error("File APK tải về không hợp lệ")
         }
         try {
             destFile.setReadable(true, false)

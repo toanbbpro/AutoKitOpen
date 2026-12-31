@@ -47,28 +47,46 @@ object Resampler {
         return out
     }
 
-    /** 1st-order DC-blocking high-pass filter (fc ~12.7 Hz at 16 kHz when r = 0.995). */
-    class DcBlocker(private val r: Double = 0.995) {
-        private var prevX = 0.0
-        private var prevY = 0.0
+    /** 2nd-order Butterworth high-pass filter removing DC offset and <220 Hz electrical/cabin hum. */
+    class DcBlocker(cutoffHz: Double = 220.0, sampleRate: Double = 16000.0) {
+        private val b0: Double
+        private val b1: Double
+        private val b2: Double
+        private val a1: Double
+        private val a2: Double
+        private var z1 = 0.0
+        private var z2 = 0.0
+
+        init {
+            val w0 = 2.0 * Math.PI * cutoffHz / sampleRate
+            val cosW0 = kotlin.math.cos(w0)
+            val alpha = kotlin.math.sin(w0) / kotlin.math.sqrt(2.0)
+            val a0 = 1.0 + alpha
+            b0 = ((1.0 + cosW0) / 2.0) / a0
+            b1 = -(1.0 + cosW0) / a0
+            b2 = ((1.0 + cosW0) / 2.0) / a0
+            a1 = (-2.0 * cosW0) / a0
+            a2 = (1.0 - alpha) / a0
+        }
 
         fun reset() {
-            prevX = 0.0
-            prevY = 0.0
+            z1 = 0.0
+            z2 = 0.0
         }
 
         fun process(samples: ShortArray, count: Int = samples.size) {
-            var px = prevX
-            var py = prevY
-            for (i in 0 until count) {
+            val n = minOf(count, samples.size)
+            var s1 = z1
+            var s2 = z2
+            for (i in 0 until n) {
                 val x = samples[i].toDouble()
-                val y = x - px + r * py
-                px = x
-                py = y
+                val y = b0 * x + s1
+                s1 = b1 * x - a1 * y + s2
+                s2 = b2 * x - a2 * y
                 samples[i] = y.roundToInt().coerceIn(-32768, 32767).toShort()
             }
-            prevX = px
-            prevY = py
+            z1 = s1
+            z2 = s2
         }
     }
 

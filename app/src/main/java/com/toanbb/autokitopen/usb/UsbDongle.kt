@@ -19,6 +19,7 @@ import android.os.Process
 import com.toanbb.autokitopen.R
 import com.toanbb.autokitopen.audio.AudioSettings
 import com.toanbb.autokitopen.log.FileLogger
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -52,6 +53,9 @@ class UsbDongle(
 
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val usbExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "UsbControl").apply { isDaemon = true }
+    }
     private val running = AtomicBoolean(false)
     private val receiverRegistered = AtomicBoolean(false)
     private val writeQueue = LinkedBlockingQueue<OutPacket>()
@@ -86,7 +90,7 @@ class UsbDongle(
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     FileLogger.i(TAG, "USB permission result: granted=$granted dev=${device?.deviceName}")
                     if (granted && device != null && isSupportedDevice(device)) {
-                        openDevice(device)
+                        usbExecutor.execute { openDevice(device) }
                     } else if (!granted) {
                         listener.onSearching()
                     }
@@ -100,8 +104,10 @@ class UsbDongle(
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     if (device != null && (device.deviceId == activeDevice?.deviceId || isSupportedDevice(device))) {
                         FileLogger.w(TAG, "USB detached: ${device.deviceName}")
-                        stopSession(context.getString(R.string.reason_usb_detached))
-                        mainHandler.postDelayed({ scanAndConnect() }, 1500L)
+                        usbExecutor.execute {
+                            stopSession(context.getString(R.string.reason_usb_detached))
+                            mainHandler.postDelayed({ scanAndConnect() }, 1500L)
+                        }
                     }
                 }
             }
@@ -145,24 +151,33 @@ class UsbDongle(
 
     fun scanAndConnect() {
         if (running.get()) return
-        val devices = usbManager.deviceList.values
-        val target = devices.firstOrNull { isSupportedDevice(it) }
-        if (target == null) {
-            listener.onSearching()
-            return
-        }
-        FileLogger.i(
-            TAG,
-            "Found dongle: ${target.deviceName} vid=0x${target.vendorId.toString(16)} pid=0x${target.productId.toString(16)}"
-        )
-        if (usbManager.hasPermission(target)) {
-            openDevice(target)
-        } else {
-            listener.onPermissionPending()
-            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            val pi = PendingIntent.getBroadcast(context, 0, Intent(ACTION_USB_PERMISSION).setPackage(context.packageName), flags)
-            usbManager.requestPermission(target, pi)
-            FileLogger.i(TAG, "Requested USB permission for ${target.deviceName}")
+        usbExecutor.execute {
+            if (running.get()) return@execute
+            val devices = try {
+                usbManager.deviceList.values
+            } catch (t: Throwable) {
+                FileLogger.w(TAG, "usbManager.deviceList failed: ${t.message}")
+                listener.onSearching()
+                return@execute
+            }
+            val target = devices.firstOrNull { isSupportedDevice(it) }
+            if (target == null) {
+                listener.onSearching()
+                return@execute
+            }
+            FileLogger.i(
+                TAG,
+                "Found dongle: ${target.deviceName} vid=0x${target.vendorId.toString(16)} pid=0x${target.productId.toString(16)}"
+            )
+            if (usbManager.hasPermission(target)) {
+                openDevice(target)
+            } else {
+                listener.onPermissionPending()
+                val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                val pi = PendingIntent.getBroadcast(context, 0, Intent(ACTION_USB_PERMISSION).setPackage(context.packageName), flags)
+                usbManager.requestPermission(target, pi)
+                FileLogger.i(TAG, "Requested USB permission for ${target.deviceName}")
+            }
         }
     }
 
@@ -462,7 +477,7 @@ class UsbDongle(
 
     private fun restartSession(reason: String) {
         FileLogger.w(TAG, "Restarting USB session: $reason")
-        mainHandler.post {
+        usbExecutor.execute {
             stopSession(reason)
             mainHandler.postDelayed({ scanAndConnect() }, 1000L)
         }

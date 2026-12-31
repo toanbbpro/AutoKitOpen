@@ -11,6 +11,30 @@ internal fun resolveNightMode(mode: Int, systemNight: Boolean): Boolean = when (
     else -> false
 }
 
+internal fun maxDrawerOffsetY(rootHeight: Int, drawerHeight: Int, marginPx: Float): Float =
+    ((rootHeight - drawerHeight) / 2f - marginPx).coerceAtLeast(0f)
+
+internal fun drawerFractionToTranslationY(
+    fraction: Float,
+    rootHeight: Int,
+    drawerHeight: Int,
+    marginPx: Float
+): Float {
+    val maxOffset = maxDrawerOffsetY(rootHeight, drawerHeight, marginPx)
+    return (fraction.coerceIn(0f, 1f) - 0.5f) * 2f * maxOffset
+}
+
+internal fun drawerTranslationYToFraction(
+    translationY: Float,
+    rootHeight: Int,
+    drawerHeight: Int,
+    marginPx: Float
+): Float {
+    val maxOffset = maxDrawerOffsetY(rootHeight, drawerHeight, marginPx)
+    if (maxOffset <= 0f) return 0.5f
+    return (0.5f + translationY.coerceIn(-maxOffset, maxOffset) / (2f * maxOffset)).coerceIn(0f, 1f)
+}
+
 internal sealed class InitialWirelessAction {
     object WifiConnect : InitialWirelessAction()
     object WifiPair : InitialWirelessAction()
@@ -128,8 +152,8 @@ class AudioSettings(context: Context) {
         set(v) = prefs.edit().putBoolean("aecNs", v).apply()
 
     var micGain: Float
-        get() = prefs.getFloat("micGain", 1.5f).coerceIn(1.0f, 4.0f)
-        set(v) = prefs.edit().putFloat("micGain", v.coerceIn(1.0f, 4.0f)).apply()
+        get() = prefs.getFloat("micGain", 1.5f).coerceIn(1.0f, 6.0f)
+        set(v) = prefs.edit().putFloat("micGain", v.coerceIn(1.0f, 6.0f)).apply()
 
     var keepMicWarm: Boolean
         get() = prefs.getBoolean("keepMicWarm", true)
@@ -218,6 +242,10 @@ class AudioSettings(context: Context) {
     var lastConnectedName: String
         get() = prefs.getString("lastConnectedName", "") ?: ""
         set(v) = prefs.edit().putString("lastConnectedName", v.trim()).apply()
+
+    var settingsDrawerYFraction: Float
+        get() = prefs.getFloat("settingsDrawerYFraction", 0.5f).coerceIn(0f, 1f)
+        set(v) = prefs.edit().putFloat("settingsDrawerYFraction", v.coerceIn(0f, 1f)).apply()
 
     fun isNightActive(): Boolean {
         val sysNight = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
