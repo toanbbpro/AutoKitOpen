@@ -37,6 +37,7 @@ class MicCapture(
     private var recorder: AudioRecord? = null
     private var aec: AcousticEchoCanceler? = null
     private var ns: NoiseSuppressor? = null
+    private val dcBlocker = Resampler.DcBlocker()
     private var activeRate = TARGET_RATE
     private var activeSource = settings.micSource
     private var fallbackSources: List<Int> = emptyList()
@@ -98,6 +99,7 @@ class MicCapture(
             } catch (_: Throwable) {
             }
             FileLogger.i(TAG, "Mic worker started (keepWarm=${settings.keepMicWarm}, source=${AudioSettings.micSourceName(activeSource)})")
+            dcBlocker.reset()
 
             var backoffMs = BACKOFF_MIN_MS
             var lastOpenState = false
@@ -210,8 +212,9 @@ class MicCapture(
                     silenceRecoveries = 0
                 }
 
-                // Resample to 16kHz mono
+                // Resample to 16kHz mono and remove DC offset before gain/metering
                 val samples16k = Resampler.resampleTo16k(readBuf, n, activeRate)
+                dcBlocker.process(samples16k, samples16k.size)
                 val gain = settings.micGain
                 if (gain != 1.0f) {
                     Resampler.applyGain(samples16k, gain, samples16k.size)
@@ -367,6 +370,7 @@ class MicCapture(
 
     private fun releaseRecorder() {
         releaseEffects()
+        dcBlocker.reset()
         val r = recorder
         recorder = null
         if (r != null) {

@@ -111,6 +111,7 @@ object Protocol {
     const val AUDIO_CMD_MEDIA_STOP = 11
     const val AUDIO_CMD_ALERT_START = 12
     const val AUDIO_CMD_ALERT_STOP = 13
+    const val AUDIO_CMD_INCOMING_CALL = 14
 
     data class Header(val length: Int, val type: Int)
 
@@ -236,6 +237,7 @@ object Protocol {
         AUDIO_CMD_MEDIA_STOP -> "AudioMediaStop"
         AUDIO_CMD_ALERT_START -> "AudioAlertStart"
         AUDIO_CMD_ALERT_STOP -> "AudioAlertStop"
+        AUDIO_CMD_INCOMING_CALL -> "AudioIncomingCall"
         else -> "AudioCmd($cmd)"
     }
 

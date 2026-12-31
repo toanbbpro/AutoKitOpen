@@ -47,6 +47,31 @@ object Resampler {
         return out
     }
 
+    /** 1st-order DC-blocking high-pass filter (fc ~12.7 Hz at 16 kHz when r = 0.995). */
+    class DcBlocker(private val r: Double = 0.995) {
+        private var prevX = 0.0
+        private var prevY = 0.0
+
+        fun reset() {
+            prevX = 0.0
+            prevY = 0.0
+        }
+
+        fun process(samples: ShortArray, count: Int = samples.size) {
+            var px = prevX
+            var py = prevY
+            for (i in 0 until count) {
+                val x = samples[i].toDouble()
+                val y = x - px + r * py
+                px = x
+                py = y
+                samples[i] = y.roundToInt().coerceIn(-32768, 32767).toShort()
+            }
+            prevX = px
+            prevY = py
+        }
+    }
+
     fun applyGain(samples: ShortArray, gain: Float, count: Int = samples.size) {
         if (gain == 1.0f) return
         for (i in 0 until count) {

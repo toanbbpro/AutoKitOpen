@@ -814,22 +814,18 @@ class AutoKitService : Service(), UsbDongle.Listener {
         val name = Protocol.audioCommandName(pkt.command)
         FileLogger.i(TAG, "AudioCommand: $name (${pkt.command}) decode=${pkt.decodeType} audioType=${pkt.audioType} vol=${pkt.volume}")
         when (pkt.command) {
+            Protocol.AUDIO_CMD_INCOMING_CALL -> {
+                audioPlayer.reclaimFocus()
+                if (settings.raiseOnCall) {
+                    raiseMainActivityForCall("incoming call")
+                }
+            }
             Protocol.AUDIO_CMD_PHONECALL_START -> {
                 micGate.setCallActive(true)
+                audioPlayer.reclaimFocus()
                 audioPlayer.onPhoneCallStart()
                 if (settings.raiseOnCall) {
-                    mainHandler.post {
-                        try {
-                            startActivity(
-                                Intent(this, MainActivity::class.java).addFlags(
-                                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                                )
-                            )
-                            FileLogger.i(TAG, "Brought MainActivity to front for phone call")
-                        } catch (t: Throwable) {
-                            FileLogger.w(TAG, "raiseOnCall failed: ${t.message}")
-                        }
-                    }
+                    raiseMainActivityForCall("phone call")
                 }
             }
             Protocol.AUDIO_CMD_PHONECALL_STOP -> {
@@ -844,6 +840,21 @@ class AutoKitService : Service(), UsbDongle.Listener {
             }
             Protocol.AUDIO_CMD_MEDIA_START -> {
                 audioPlayer.reclaimFocus()
+            }
+        }
+    }
+
+    private fun raiseMainActivityForCall(reason: String) {
+        mainHandler.post {
+            try {
+                startActivity(
+                    Intent(this, MainActivity::class.java).addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    )
+                )
+                FileLogger.i(TAG, "Brought MainActivity to front for $reason")
+            } catch (t: Throwable) {
+                FileLogger.w(TAG, "raiseOnCall failed ($reason): ${t.message}")
             }
         }
     }

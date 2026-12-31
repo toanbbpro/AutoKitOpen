@@ -531,10 +531,12 @@ class SettingsActivity : Activity() {
 
                 val baos = ByteArrayOutputStream()
                 val buf = ShortArray(320)
+                val dcBlocker = Resampler.DcBlocker()
                 val endAt = System.currentTimeMillis() + 3000L
                 while (loopbackRunning && System.currentTimeMillis() < endAt) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n > 0) {
+                        dcBlocker.process(buf, n)
                         Resampler.applyGain(buf, gain, n)
                         val db = Resampler.rmsDbfs(buf, n)
                         loopbackDb = db

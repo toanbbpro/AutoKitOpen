@@ -102,6 +102,14 @@ class ProtocolTest {
         val pcm = Protocol.parseAudio(pcmPayload)
         assertTrue(pcm is Protocol.AudioPacket.Pcm)
         assertArrayEquals(pcmBytes, (pcm as Protocol.AudioPacket.Pcm).data)
+
+        // Incoming call (14)
+        val incomingPayload = ByteBuffer.allocate(13).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(5).putFloat(1.0f).putInt(2).put(Protocol.AUDIO_CMD_INCOMING_CALL.toByte()).array()
+        val incoming = Protocol.parseAudio(incomingPayload)
+        assertTrue(incoming is Protocol.AudioPacket.Command)
+        assertEquals(14, (incoming as Protocol.AudioPacket.Command).command)
+        assertEquals("AudioIncomingCall", Protocol.audioCommandName(Protocol.AUDIO_CMD_INCOMING_CALL))
     }
 
     @Test

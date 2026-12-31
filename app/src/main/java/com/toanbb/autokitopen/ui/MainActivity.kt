@@ -14,14 +14,17 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -33,10 +36,12 @@ import com.toanbb.autokitopen.service.AutoKitService
 import com.toanbb.autokitopen.update.UpdateManager
 import com.toanbb.autokitopen.usb.Protocol
 import com.toanbb.autokitopen.video.fitSize
+import kotlin.math.abs
 
 class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallback {
     companion object {
         private const val REQ_PERMISSIONS = 100
+        private const val DRAWER_AUTO_COLLAPSE_MS = 4000L
     }
 
     private lateinit var rootFrame: View
@@ -50,7 +55,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     private lateinit var pairedSection: View
     private lateinit var pairedListContainer: LinearLayout
     private lateinit var perfOverlay: TextView
+    private lateinit var settingsDrawer: View
+    private lateinit var settingsHandle: View
+    private lateinit var settingsHandleIcon: View
+    private lateinit var settingsPanel: View
     private lateinit var btnSettings: View
+    private var settingsPanelWidth = 0f
+    private var settingsDrawerOpen = false
+    private val drawerHandler = Handler(Looper.getMainLooper())
+    private val autoCollapseRunnable = Runnable { setSettingsDrawerOpen(false, animate = true) }
     private var cachedPairedDevices: List<Protocol.PairedDevice> = emptyList()
     private var cachedBtName: String? = null
 
@@ -123,6 +136,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         pairedSection = findViewById(R.id.pairedSection)
         pairedListContainer = findViewById(R.id.pairedListContainer)
         perfOverlay = findViewById(R.id.perfOverlay)
+        settingsDrawer = findViewById(R.id.settingsDrawer)
+        settingsHandle = findViewById(R.id.settingsHandle)
+        settingsHandleIcon = findViewById(R.id.settingsHandleIcon)
+        settingsPanel = findViewById(R.id.settingsPanel)
         btnSettings = findViewById(R.id.btnSettings)
 
         surfaceView.holder.addCallback(this)
@@ -130,7 +147,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
             handleSurfaceTouch(v, event)
         }
 
+        setupSettingsDrawer()
         btnSettings.setOnClickListener {
+            setSettingsDrawerOpen(false, animate = false)
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
@@ -156,6 +175,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
         perfEnabled = curSettings.showPerfOverlay
         perfHandler.removeCallbacks(perfRunnable)
         perfHandler.post(perfRunnable)
+        if (settingsPanelWidth > 0f) {
+            setSettingsDrawerOpen(false, animate = false)
+        }
         FileLogger.tryUpgradeToPublic(applicationContext)
         service?.triggerScan()
         service?.reclaimAudioFocus()
@@ -164,6 +186,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
 
     override fun onPause() {
         perfHandler.removeCallbacks(perfRunnable)
+        drawerHandler.removeCallbacks(autoCollapseRunnable)
         super.onPause()
     }
 
@@ -203,6 +226,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     }
 
     override fun onDestroy() {
+        drawerHandler.removeCallbacks(autoCollapseRunnable)
         updateDialog?.dismiss()
         updateDialog = null
         if (bound) {
@@ -246,6 +270,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
     }
 
     private fun handleSurfaceTouch(v: View, event: MotionEvent): Boolean {
+        if (settingsDrawerOpen && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            setSettingsDrawerOpen(false, animate = true)
+        }
         val w = v.width
         val h = v.height
         if (w <= 0 || h <= 0) return false
@@ -453,6 +480,109 @@ class MainActivity : Activity(), SurfaceHolder.Callback, AutoKitService.UiCallba
             }
             .setNegativeButton(R.string.btn_later, null)
             .show()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupSettingsDrawer() {
+        settingsPanel.addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+            val w = (right - left).toFloat()
+            if (w > 0f) {
+                settingsPanelWidth = w
+                if (settingsDrawer.visibility != View.VISIBLE) {
+                    settingsDrawer.translationX = w
+                    settingsHandleIcon.rotation = 0f
+                    settingsDrawer.visibility = View.VISIBLE
+                } else if (!settingsDrawerOpen) {
+                    settingsDrawer.translationX = w
+                }
+            }
+        }
+        settingsDrawer.post {
+            val w = settingsPanel.width.toFloat()
+            if (w > 0f) {
+                settingsPanelWidth = w
+                if (!settingsDrawerOpen) {
+                    settingsDrawer.translationX = w
+                    settingsHandleIcon.rotation = 0f
+                }
+                settingsDrawer.visibility = View.VISIBLE
+            }
+        }
+
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        var downRawX = 0f
+        var startTransX = 0f
+        var dragging = false
+
+        settingsHandle.setOnTouchListener { v, event ->
+            if (settingsPanelWidth <= 0f) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    drawerHandler.removeCallbacks(autoCollapseRunnable)
+                    settingsDrawer.animate().cancel()
+                    settingsHandleIcon.animate().cancel()
+                    downRawX = event.rawX
+                    startTransX = settingsDrawer.translationX
+                    dragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    if (!dragging && abs(dx) > touchSlop) {
+                        dragging = true
+                    }
+                    if (dragging) {
+                        val newTrans = (startTransX + dx).coerceIn(0f, settingsPanelWidth)
+                        settingsDrawer.translationX = newTrans
+                        val progress = 1f - (newTrans / settingsPanelWidth)
+                        settingsHandleIcon.rotation = progress * 180f
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!dragging) {
+                        v.performClick()
+                        setSettingsDrawerOpen(!settingsDrawerOpen, animate = true)
+                    } else {
+                        val shouldOpen = settingsDrawer.translationX < settingsPanelWidth * 0.65f
+                        setSettingsDrawerOpen(shouldOpen, animate = true)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun setSettingsDrawerOpen(open: Boolean, animate: Boolean) {
+        drawerHandler.removeCallbacks(autoCollapseRunnable)
+        settingsDrawerOpen = open
+        val targetX = if (open) 0f else settingsPanelWidth
+        val targetRot = if (open) 180f else 0f
+        val animationsEnabled = try {
+            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        } catch (_: Throwable) {
+            true
+        }
+        settingsDrawer.animate().cancel()
+        settingsHandleIcon.animate().cancel()
+        if (animate && animationsEnabled) {
+            settingsDrawer.animate()
+                .translationX(targetX)
+                .setDuration(if (open) 180L else 150L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+            settingsHandleIcon.animate()
+                .rotation(targetRot)
+                .setDuration(160L)
+                .start()
+        } else {
+            settingsDrawer.translationX = targetX
+            settingsHandleIcon.rotation = targetRot
+        }
+        if (open) {
+            drawerHandler.postDelayed(autoCollapseRunnable, DRAWER_AUTO_COLLAPSE_MS)
+        }
     }
 
     @Suppress("DEPRECATION")

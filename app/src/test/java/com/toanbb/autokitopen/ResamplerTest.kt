@@ -2,7 +2,11 @@ package com.toanbb.autokitopen
 
 import com.toanbb.autokitopen.audio.Resampler
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 class ResamplerTest {
 
@@ -30,5 +34,43 @@ class ResamplerTest {
         assertEquals(2500.toShort(), samples[2])
         assertEquals((-2500).toShort(), samples[3])
         assertEquals(0.toShort(), samples[4])
+    }
+
+    @Test
+    fun dcBlockerRemovesConstantOffset() {
+        val samples = ShortArray(4000) { 1000 }
+        val rawDb = Resampler.rmsDbfs(samples)
+        assertTrue("Expected raw DC around -30 dBFS, got $rawDb", rawDb > -32f && rawDb < -28f)
+
+        val blocker = Resampler.DcBlocker()
+        blocker.process(samples)
+        val tail = samples.copyOfRange(samples.size - 320, samples.size)
+        val filteredDb = Resampler.rmsDbfs(tail)
+        assertTrue("Expected filtered DC tail below -70 dBFS, got $filteredDb", filteredDb < -70f)
+    }
+
+    @Test
+    fun dcBlockerPreservesVoiceSignalAndResets() {
+        val freq = 1000.0
+        val rate = 16000.0
+        val pure = ShortArray(4000) { i -> (6000.0 * sin(2.0 * PI * freq * i / rate)).toInt().toShort() }
+        val withDc = ShortArray(4000) { i -> (pure[i].toInt() + 2000).toShort() }
+
+        val blocker = Resampler.DcBlocker()
+        blocker.process(withDc)
+
+        val pureTail = pure.copyOfRange(pure.size - 320, pure.size)
+        val outTail = withDc.copyOfRange(withDc.size - 320, withDc.size)
+        val mean = outTail.map { it.toDouble() }.average()
+        assertTrue("Expected DC mean near 0, got $mean", abs(mean) < 50.0)
+
+        val pureDb = Resampler.rmsDbfs(pureTail)
+        val outDb = Resampler.rmsDbfs(outTail)
+        assertTrue("Expected AC RMS within 1 dB (pure=$pureDb out=$outDb)", abs(pureDb - outDb) < 1.0f)
+
+        blocker.reset()
+        val afterReset = shortArrayOf(1000)
+        blocker.process(afterReset)
+        assertEquals(1000.toShort(), afterReset[0])
     }
 }

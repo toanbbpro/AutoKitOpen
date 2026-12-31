@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">AutoKit Open</string>
     <string name="settings_title">Audio &amp; Mic Diagnostics</string>
+    <string name="settings_handle_desc">Pull to open settings</string>
     <string name="settings_header">AutoKit Open - Audio &amp; Mic Diagnostics</string>
 
     <!-- Connection states -->
